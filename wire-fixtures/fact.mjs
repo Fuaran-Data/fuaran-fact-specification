@@ -234,7 +234,7 @@ export function seriesAddressKind(address) {
   if (CONTENT_HASH.test(address) || address.startsWith("sha256:")) return null;
   return "hostKey";
 }
-export const DEFINITION_ID = /^[a-z0-9][a-z0-9._-]*$/;
+export const DEFINITION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 // ── §5 the Fact record ───────────────────────────────────────────────────────────────────────
 const FACT_MEMBERS = ["kind", "wireVersion", "id", "subject", "metric", "value", "period", "asOf", "method", "evidence", "confidence", "supersedes", "disclosure"];

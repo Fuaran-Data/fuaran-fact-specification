@@ -1,6 +1,6 @@
 # Fact wire specification
 
-**Version 1, revision 1.2** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
+**Version 1, revision 1.3** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
 had a value over a period, as known at an instant, made by a stated method from stated inputs. This
 document fixes the record, its encoding, the **identity frame** every host must reproduce byte for
 byte, the four laws a history of facts obeys, the metric and subject **definitions** a host needs to
@@ -182,7 +182,7 @@ names its class; refusing it for another is not a pass.
 | Class | When |
 |---|---|
 | `not-canonical` | The bytes are not the canonical encoding of the document they read as (§3.1), or are not UTF-8. |
-| `shape-invalid` | Not JSON; a member missing or of the wrong type; an empty string where §3.5 forbids one; an id, address or enumeration outside its form. |
+| `shape-invalid` | Not JSON; a member missing or of the wrong type; an empty string where §3.5 or §7.1 forbids one; an id, address or enumeration outside its form. |
 | `kind-unknown` | A document or tagged-shape `kind` this version does not define. |
 | `version-unsupported` | `wireVersion` is an integer other than `1`, or a rendered value names a rendering rule this version does not define (§10.1). |
 | `decimal-invalid` | §3.3; also a negative roll-up tolerance. |
@@ -582,7 +582,7 @@ unit, currency and format.
 |---|---|---|---|
 | 1 | `kind` | `"metricDefinition"` | |
 | 2 | `wireVersion` | `1` | |
-| 3 | `id` | definition id | `[a-z0-9][a-z0-9._-]*`; else `token-invalid`. Stable; never a display name |
+| 3 | `id` | definition id | `[A-Za-z0-9][A-Za-z0-9._-]*`, below; empty is `shape-invalid`, else `token-invalid`. Stable; never a display name |
 | 4 | `name` | string | display name; cosmetic |
 | 5 | `unit` | unit text | §7.2 |
 | 6 | `dimensionality` | string | a coarse label for grouping (`currency`, `count`, `ratio`, `duration`). Comparability is the unit's (§7.2), not this label's |
@@ -593,6 +593,18 @@ unit, currency and format.
 | 11 | `canonicalMethod` | string or `null` | a method-identity selector (§4.3) naming which lineage a method-less read prefers: a full identity, or a prefix of one ending at a `:` boundary (`computed:rollup` selects every version of `rollup`) |
 | 12 | `rollUp` | tagged or `null` | `additive` (`tolerance`, decimal, not negative): a parent's value is the sum of its children's within the tolerance, in the metric's unit; \| `nonAdditive`; `null` is undeclared |
 | 13 | `context` | string or `null` | prose about what the metric means; never a figure |
+
+**A definition id** is one ASCII letter or digit, then any number of ASCII letters, digits, `.`, `_` and
+`-`. Letters of either case are admitted, so the ids a host declared before this grammar existed
+(`minOrderValue`, `revenuePerShopper`) are ids as they stand. An id is **case-sensitive and is never
+folded, normalised or rewritten** by a reader or a writer: it is compared byte for byte, a registry orders
+it ordinally (§3.1 rule 4, so `minOrderValue` sorts before `minorder`, upper case before lower), and every
+id, digest and key computed over it (§4, §6.1, §7.5) is over the id exactly as declared. An empty id is
+refused `shape-invalid`; an id that starts with `.`, `_` or `-`, or holds a space, a non-ASCII letter or
+any other character, is refused `token-invalid`. Two ids that differ only by case are two ids: a reader
+admits both, in one registry or in two (they order ordinally), and nothing here treats them as one. A
+registrant SHOULD NOT declare two such ids, because a host whose own storage compares text without regard
+to case would conflate them; that is the host's to refuse, not a reader's.
 
 **Display format** is a record of `style`, `fractionDigits` and `grouping`, and says how a value is
 shown, independent of any host's formatting library:
@@ -692,6 +704,18 @@ tolerance for the tokens it refuses, on data at rest only, and which stored fact
 a reader's tolerance, not a wire change, since no document's validity moves. The corpus gains two
 `record` reject vectors, so that every refused token has one: additive, as each refuses what was already
 refused.
+
+**What revision 1.3 changed, inside version 1** (`DECISIONS.md` D4). A definition id admits ASCII upper-case
+letters (§7.1), case-sensitive and never folded: additive, since every document valid under revision 1.2 is
+valid and reads the same, and no fact id, lineage key, definition digest or rendering moves. No fact's identity
+was ever subject to the grammar (a fact's `metric` and `subject.hierarchy` are held to §3.5 alone), so a fact
+naming an admitted id has the id it always had. **An older reader** (revision 1.2 or earlier) refuses a
+definition, registry or rendered-value document carrying a newly admitted id with `token-invalid`, and never
+misreads it: it fails closed, and two hosts exchange such a document once the reader is at revision 1.3. The
+corpus's `definition/reject-id-not-a-token` vector carried `Revenue`, now an id; it is retired, and the ids
+still refused (an empty id, a leading `.`, a space, a non-ASCII letter) each have a reject vector, beside
+vectors that a camelCase definition, a registry ordering ids by case, and a fact naming them read and write
+unchanged.
 
 **The temporal extent moves down to Core.** Core has no period type today, so §5.4 and §3.4 specify
 one here. The first time a Compute phase needs a period (forecasting, sequences), the type moves to
@@ -862,6 +886,8 @@ Ordered by how often each is the thing that is wrong.
 10. The lineage key is **joined by `|`**, not framed, and its digest is over the key's UTF-8 bytes (§6.1).
 11. A rendering's glyphs are **fixed**: `.`, `,`, `%` with no space, `-` before a currency prefix, and the
     prefix from §10.4's table — never the reader's locale (§10).
+12. A definition id is **case-sensitive**: never folded or normalised, and ordered ordinally in a registry,
+    upper case before lower — never by a culture's collation (§7.1).
 
 ## Appendix B — non-normative: the resident emitter
 

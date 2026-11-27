@@ -1,0 +1,1 @@
+{"kind":"metricDefinition","wireVersion":1,"id":"","name":"Minimum order value","unit":"[GBP]","dimensionality":"currency","direction":"neutral","displayFormat":{"style":"currency","fractionDigits":2,"grouping":true},"staleness":{"kind":"untilSuperseded"},"producingOperation":null,"canonicalMethod":null,"rollUp":{"kind":"nonAdditive"},"context":null}

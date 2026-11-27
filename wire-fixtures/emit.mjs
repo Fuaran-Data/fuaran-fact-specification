@@ -128,6 +128,15 @@ const fractionalFact = fact({ value: scalar("0.0000001"), metric: "latency_drift
 add("identity", "computed-fractional-instants", "hash", factBytes(fractionalFact), { law: "L2" });
 const forecastFact = fact({ value: scalar("520000"), metric: "revenue_forecast", from: "2026-10-01T00:00:00Z", to: "2027-01-01T00:00:00Z", label: "Q4-2026", method: computed("forecast.ets", "1", addr("ets-params")), disclosure: { kind: "internal" } });
 add("identity", "computed-forecast", "hash", factBytes(forecastFact), { law: "L2" });
+// A fact naming camelCase definition ids (§7.1, revision 1.3): its id is the frame over the ids as declared,
+// exactly the id it had before upper case was admitted, since no fact was ever held to the grammar.
+const camelRegion = { hierarchy: "salesRegion", path: ["north", "storeA"] };
+const camelFact = fact({ value: scalar("12.50"), subject: camelRegion, metric: "minOrderValue" });
+add("identity", "computed-camel-case-ids", "hash", factBytes(camelFact), { law: "L2" });
+const camelAsserted = fact({ value: scalar("41.20"), subject: camelRegion, metric: "revenuePerShopper", method: asserted(), inputs: [] });
+add("identity", "asserted-camel-case-ids", "hash", factBytes(camelAsserted), { law: "L2" });
+const foldedFact = fact({ value: scalar("12.50"), subject: { hierarchy: "salesregion", path: ["north", "storeA"] }, metric: "minordervalue" });
+add("identity", "computed-case-folded-ids-differ", "hash", factBytes(foldedFact), { law: "L2" });
 
 const relations = [
   { ids: "equal", vectors: ["identity/computed-scalar", "identity/computed-value-differs"], why: "a Computed fact's value is outside the frame" },
@@ -141,6 +150,7 @@ const relations = [
   { ids: "distinct", vectors: ["identity/asserted-scalar", "identity/asserted-principal-differs"], why: "the principal is the method identity" },
   { ids: "equal", vectors: ["identity/asserted-series", "identity/asserted-series-locator"], why: "a series locator is a hint, never identity" },
   { ids: "distinct", vectors: ["identity/asserted-series", "identity/asserted-series-host-key"], why: "a series address, content address or host key, is the asserted value (§4.4)" },
+  { ids: "distinct", vectors: ["identity/computed-camel-case-ids", "identity/computed-case-folded-ids-differ"], why: "a definition id is case-sensitive and never folded (§7.1): minOrderValue and minordervalue are two metrics" },
 ];
 
 // lineage — §6.1 the lineage key, one fact of each value kind and method; the digest is what a store
@@ -244,12 +254,24 @@ const storeDef = { id: "store", name: "Stores", levels: ["city", "store"], calen
 const customerDef = { id: "customer", name: "Customers", levels: ["account"], calendar: null };
 for (const [name, d] of [["subject-product", productDef], ["subject-store", storeDef], ["subject-customer", customerDef]])
   add("definition", name, "hash", enc(F.subjectDefinitionTree(d)));
+// camelCase definition ids (§7.1, revision 1.3): read and written as declared, never folded.
+const camelMetric = (id, name) =>
+  metricDef({ id, name, unit: "[GBP]", dimensionality: "currency", direction: "neutral", displayFormat: { style: "currency", fractionDigits: 2, grouping: true }, rollUp: { kind: "nonAdditive" } });
+const minOrderValueDef = camelMetric("minOrderValue", "Minimum order value");
+add("definition", "metric-camel-case", "hash", enc(F.metricDefinitionTree(minOrderValueDef)));
+const salesRegionDef = { id: "salesRegion", name: "Sales regions", levels: ["region", "storeType"], calendar: null };
+add("definition", "subject-camel-case", "hash", enc(F.subjectDefinitionTree(salesRegionDef)));
+const camelText = F.encode(F.metricDefinitionTree(minOrderValueDef));
+reject("definition", "reject-id-empty", camelText, (t) => t.replace('"id":"minOrderValue"', '"id":""'), "shape-invalid");
+reject("definition", "reject-id-leading-dot", camelText, (t) => t.replace('"id":"minOrderValue"', '"id":".minOrderValue"'), "token-invalid");
+reject("definition", "reject-id-space", camelText, (t) => t.replace('"id":"minOrderValue"', '"id":"min OrderValue"'), "token-invalid");
+reject("definition", "reject-id-non-ascii", camelText, (t) => t.replace('"id":"minOrderValue"', '"id":"minÖrderValue"'), "token-invalid");
+reject("definition", "reject-subject-id-leading-dash", F.encode(F.subjectDefinitionTree(salesRegionDef)), (t) => t.replace('"id":"salesRegion"', '"id":"-salesRegion"'), "token-invalid");
 const revenueText = F.encode(F.metricDefinitionTree(revenueDef));
 reject("definition", "reject-unit-not-a-unit", revenueText, (t) => t.replace('"unit":"[GBP]"', '"unit":"GBP"'), "unit-invalid");
 reject("definition", "reject-unit-non-canonical", F.encode(F.metricDefinitionTree(speedDef)), (t) => t.replace('"unit":"kg/h"', '"unit":"kg.h-1"'), "unit-invalid");
 reject("definition", "reject-currency-format-without-currency", F.encode(F.metricDefinitionTree(shareDef)), (t) => t.replace('"style":"percent"', '"style":"currency"'), "display-format-invalid");
 reject("definition", "reject-verbatim-with-digits", F.encode(F.metricDefinitionTree(visitsDef)), (t) => t.replace('"fractionDigits":null', '"fractionDigits":2'), "display-format-invalid");
-reject("definition", "reject-id-not-a-token", revenueText, (t) => t.replace('"id":"revenue"', '"id":"Revenue"'), "token-invalid");
 reject("definition", "reject-window-zero", F.encode(F.metricDefinitionTree(latencyDef)), (t) => t.replace('"windowSeconds":86400', '"windowSeconds":0'), "shape-invalid");
 reject("definition", "reject-negative-tolerance", revenueText, (t) => t.replace('"tolerance":"0.50"', '"tolerance":"-0.50"'), "decimal-invalid");
 reject("definition", "reject-subject-no-levels", F.encode(F.subjectDefinitionTree(customerDef)), (t) => t.replace('"levels":["account"]', '"levels":[]'), "shape-invalid");
@@ -263,6 +285,12 @@ add("registry", "subjects", "hash", enc(new F.Rec([["kind", "subjectRegistry"], 
 add("registry", "metrics-empty", "hash", enc(metricRegistryTree([])));
 reject("registry", "reject-unordered", F.encode(metricRegistryTree(metricRegistry)), () => F.encode(metricRegistryTree([...metricRegistry].reverse())), "registry-unordered");
 reject("registry", "reject-duplicate-id", F.encode(metricRegistryTree([revenueDef])), () => F.encode(metricRegistryTree([revenueDef, revenueDef])), "registry-unordered");
+// Ids that differ by case are two ids, ordered ordinally: upper case before lower, never a culture's collation.
+const caseRegistry = [camelMetric("minorder", "Minimum order"), minOrderValueDef, camelMetric("minordervalue", "Minimum order value, net")].sort((a, b) => F.ordinal(a.id, b.id));
+add("registry", "metrics-case-ordinal", "hash", enc(metricRegistryTree(caseRegistry)));
+// A case-blind order (lower-cased first, lower case before upper on a tie), as a culture's collation gives it.
+const collated = [...caseRegistry].sort((a, b) => F.ordinal(a.id.toLowerCase(), b.id.toLowerCase()) || F.ordinal(b.id, a.id));
+reject("registry", "reject-case-collated", F.encode(metricRegistryTree(caseRegistry)), () => F.encode(metricRegistryTree(collated)), "registry-unordered");
 
 // rendering — §10, the rendering standard, rule 1: a value shown as its metric declares.
 const fmt = (style, fractionDigits, grouping) => ({ style, fractionDigits, grouping });

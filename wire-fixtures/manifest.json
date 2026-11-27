@@ -162,6 +162,14 @@
       "why": "a series address, content address or host key, is the asserted value (§4.4)"
     },
     {
+      "ids": "distinct",
+      "vectors": [
+        "identity/computed-camel-case-ids",
+        "identity/computed-case-folded-ids-differ"
+      ],
+      "why": "a definition id is case-sensitive and never folded (§7.1): minOrderValue and minordervalue are two metrics"
+    },
+    {
       "history": "extends",
       "vectors": [
         "history/lineage-prefix",
@@ -375,6 +383,33 @@
       "file": "identity/computed-forecast.json",
       "sha256": "1d6e34aa7e5c13d00fce4fddd7b8342a25765287e799ba42f1a1557229b5dbe1",
       "digest": "3983a85f14f02f9e6b4b4ab6f5e7beff80b8c8b06afa13c6fa71b0c4e78ee8ad",
+      "law": "L2"
+    },
+    {
+      "id": "identity/computed-camel-case-ids",
+      "family": "identity",
+      "kind": "hash",
+      "file": "identity/computed-camel-case-ids.json",
+      "sha256": "0be5ba346288fb87bd042c6e1f5bc0e13352893cf3205f073aadf0099255e77c",
+      "digest": "21f2a17abe91b743aa9aa5f415df201517344c52bdfbbe0f233e7680b56d58ea",
+      "law": "L2"
+    },
+    {
+      "id": "identity/asserted-camel-case-ids",
+      "family": "identity",
+      "kind": "hash",
+      "file": "identity/asserted-camel-case-ids.json",
+      "sha256": "46f60b7fc4d89db0b769664442deec1ebda2c39295f7dbf687841fd6562c7a55",
+      "digest": "eb583a747185078eddbe9828beea024e24dbcb467f3bd259aa42b2e09b4febe5",
+      "law": "L2"
+    },
+    {
+      "id": "identity/computed-case-folded-ids-differ",
+      "family": "identity",
+      "kind": "hash",
+      "file": "identity/computed-case-folded-ids-differ.json",
+      "sha256": "03116017104611d8a0c77d12ff2a875176b8ed94f3a5fca5f314ef38da76a11c",
+      "digest": "ac53772971b06cfa08e9be0dd02a614aebee2015efd6c12c6c2bc7d682ca923f",
       "law": "L2"
     },
     {
@@ -818,6 +853,62 @@
       "digest": "sha256:ff58ee710214710a0a9c6d8a6f48b3824c4598c191d9323bdd3a0be63c739a5a"
     },
     {
+      "id": "definition/metric-camel-case",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-camel-case.json",
+      "sha256": "a9f2af1a2d53162d588325542471281f4aa54ffb7e796c188282dd6e6a23fdd3",
+      "digest": "sha256:a9f2af1a2d53162d588325542471281f4aa54ffb7e796c188282dd6e6a23fdd3"
+    },
+    {
+      "id": "definition/subject-camel-case",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/subject-camel-case.json",
+      "sha256": "37d50f84305ef708415671cf31635fa580b912add6523f66b486bda1ed60e1ea",
+      "digest": "sha256:37d50f84305ef708415671cf31635fa580b912add6523f66b486bda1ed60e1ea"
+    },
+    {
+      "id": "definition/reject-id-empty",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-id-empty.json",
+      "sha256": "f181a004c8c6192f8778a180c33c012b4611aed9b188304b7c27600e915fd2c8",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "definition/reject-id-leading-dot",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-id-leading-dot.json",
+      "sha256": "e1e50462c213cfa024949bb5e9156c81fdc34c6074817107893a475d21d5e61e",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "definition/reject-id-space",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-id-space.json",
+      "sha256": "bc74897fd2a99f923023a685f764420e4b72267c2f028bfc7c0b960abb63f494",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "definition/reject-id-non-ascii",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-id-non-ascii.json",
+      "sha256": "3bfa3ce3db5f84123744e1558f06dea8258f2b02723f348d9dcb0a9c05d8ef6e",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "definition/reject-subject-id-leading-dash",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-subject-id-leading-dash.json",
+      "sha256": "0f97ebe2b5fea54949d568097908cc52cef1a6f0da7a4786a8f8679c1469b8c2",
+      "rejectClass": "token-invalid"
+    },
+    {
       "id": "definition/reject-unit-not-a-unit",
       "family": "definition",
       "kind": "reject",
@@ -848,14 +939,6 @@
       "file": "definition/reject-verbatim-with-digits.json",
       "sha256": "d4198fdc2d023486614f413cc7671d63b309c32c5881b68c446a81cb4168b542",
       "rejectClass": "display-format-invalid"
-    },
-    {
-      "id": "definition/reject-id-not-a-token",
-      "family": "definition",
-      "kind": "reject",
-      "file": "definition/reject-id-not-a-token.json",
-      "sha256": "9588ed47a4677539c3db92d2d0864e5ae4fc2ae1fd1f26c94a881af71f13ad3b",
-      "rejectClass": "token-invalid"
     },
     {
       "id": "definition/reject-window-zero",
@@ -919,6 +1002,22 @@
       "kind": "reject",
       "file": "registry/reject-duplicate-id.json",
       "sha256": "2ee0688f4fb2e953ab6f2c290788b920a6d11430e5a81837a1e8e83cccb84911",
+      "rejectClass": "registry-unordered"
+    },
+    {
+      "id": "registry/metrics-case-ordinal",
+      "family": "registry",
+      "kind": "hash",
+      "file": "registry/metrics-case-ordinal.json",
+      "sha256": "ecbe7ba4ccd9dbfff4058589e9940ff4d18f5bd62fec2a90b106bd7cea8848bb",
+      "digest": "sha256:ecbe7ba4ccd9dbfff4058589e9940ff4d18f5bd62fec2a90b106bd7cea8848bb"
+    },
+    {
+      "id": "registry/reject-case-collated",
+      "family": "registry",
+      "kind": "reject",
+      "file": "registry/reject-case-collated.json",
+      "sha256": "af1641fa13b25f1968c214fa7ecec7c162344fcd7f964e66d5e8785e599b2bb4",
       "rejectClass": "registry-unordered"
     },
     {

@@ -244,3 +244,61 @@ was already refused.
 
 **Which revision.** These changes are revision 1.2 of version 1 (§8). No document's bytes or id changed, and the
 corpus gained the two vectors above.
+
+## D4 — Revision 1.3: a definition id admits upper case, case-sensitive and never folded (Phase 46, 2026-11-27)
+
+A host that adopts the reference package with the metric and subject ids it declared before the kernel existed
+could not start: its ids are camelCase (`minOrderValue`, `revenuePerShopper`), §7.1 admitted `[a-z0-9][a-z0-9._-]*`,
+and its host's metric registry checks every declared definition against that grammar. A definition id is an input
+to every fact id that names it, so renaming the ids re-keys every fact the host has stored. **Premise checked at
+take:** the released reader refuses such a definition (`token-invalid`) and a definition, registry or rendered-value
+document carrying one; a FACT naming `minOrderValue` under hierarchy `salesRegion` was always read and written,
+because a fact's `metric` and `subject.hierarchy` are held to §3.5 alone, never to §7.1. D3's tolerance (revision
+1.2) covers §3.5's fact tokens at rest and cannot reach a definition: §7.1 is not one of its rows, and a definition a
+host declares in code is not data at rest.
+
+**(1) §7.1 admits ASCII upper-case letters: `[A-Za-z0-9][A-Za-z0-9._-]*`.** The id is case-sensitive and is never
+folded, normalised or rewritten, by a reader or a writer; it is compared byte for byte and ordered ordinally in a
+registry (§3.1 rule 4: upper case before lower). Every id that was valid stays valid, and every fact id, lineage key
+and definition digest computed over an id is the bytes it always was: the frame, the key and the digest are over
+the id as declared, and none of them changes. What is still refused is refused as before: an id that starts with
+`.`, `_` or `-`, or holds a space, a non-ASCII letter or any other character (`token-invalid`), and the empty id,
+which is `shape-invalid` (§3.6, as for every required string that is empty; the text now says so, as both readers
+already did).
+*Alternatives.* (a) A declared legacy form (a marker on the definition saying "this id predates the grammar"): a new
+member whose presence changes what a reader accepts, so a definition's digest would differ between a host that
+writes the marker and one that does not, for the same id; and a host would carry the marker forever for ids that are
+in every other respect ordinary. (b) A host opt-in (a separate, lenient check a host calls for its legacy ids): two
+grammars, one per caller, so a definition one host accepts another refuses, and two hosts can no longer agree on a
+metric by its digest (§7.5) unless both opted in; and a host's registry that already calls the one check would have
+to change and release before any host on it could start, where the plain admission reaches it through the package
+alone. (c) Fold ids to lower case on read: rewrites the id, and so every fact id over it — the outcome this ruling
+exists to prevent. (d) Keep the grammar and have the host rename: re-keys the stored scope (its facts, and every
+citation of them). The admission costs a reader nothing a reader did not already do: ids were always compared
+ordinally, and upper case was always legal in every other token.
+
+**(2) Two ids that differ only by case are two ids, and the kernel admits both.** They are different bytes, so their
+facts have different ids and lineage keys and their definitions different digests; nothing in this text conflates
+them, and a registry orders them ordinally (`minOrderValue`, `minorder`, `minordervalue`). A refusal here would add a
+second notion of id equality beside the one identity uses, and would reach only a registry document, not the place
+a host actually registers a definition one at a time. The risk is a host's own storage that compares text without
+regard to case: §7.1 says a registrant SHOULD NOT declare such a pair, and that refusing one is the host's.
+
+**(3) An older reader fails closed.** A reader at revision 1.2 or earlier refuses a definition, registry or
+rendered-value document carrying a newly admitted id with `token-invalid`, and never misreads it; facts cross
+unchanged in both directions, since a fact was never held to the grammar. So the change is additive (§8): every
+document valid under revision 1.2 is valid under 1.3 and reads the same. `wireVersion` stays 1.
+
+**(4) The corpus.** `definition/reject-id-not-a-token` carried the id `Revenue`, which is now an id, so it is
+retired rather than kept with a meaning it no longer has. In its place: `definition/metric-camel-case` and
+`definition/subject-camel-case` (read and re-encoded unchanged, digest pinned); `identity/computed-camel-case-ids`,
+`identity/asserted-camel-case-ids` and `identity/computed-case-folded-ids-differ`, with an `ids distinct` relation
+between the first and the last (case is never folded), whose ids the released 0.2.1 reader also verifies;
+`registry/metrics-case-ordinal` (a case pair, ordered ordinally) and `registry/reject-case-collated` (the same ids in
+a case-blind order, `registry-unordered`); and reject vectors for each id still refused: `reject-id-empty`
+(`shape-invalid`), `reject-id-leading-dot`, `reject-id-space`, `reject-id-non-ascii` and
+`reject-subject-id-leading-dash` (`token-invalid`). The schemas' `definitionId` pattern and the resident reader move
+with the text.
+
+**Which revision.** Revision 1.3 of version 1 (§8). No document valid before changes its bytes or its reading; the
+corpus moves from 150 to 161 vectors and from 13 to 14 relations.
