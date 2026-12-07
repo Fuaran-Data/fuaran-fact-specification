@@ -171,6 +171,24 @@ export function check(root) {
       const file = join(root, schemaRel);
       if (existsSync(file)) for (const b of schemas.validate(JSON.parse(bytes.toString("utf8")), schemas.load(file), file)) bad.push(`${v.id}: schema: ${b}`);
     }
+    // Cross-type isolation (§11.6): observed Fact and ModelledFact never cross-validate or cross-parse.
+    if (r.kind === "fact" || r.kind === "modelled-fact") {
+      const otherKind = r.kind === "fact" ? "modelled-fact" : "fact";
+      const otherSchemaRel = manifest.schemas[otherKind];
+      if (otherSchemaRel) {
+        const otherFile = join(root, otherSchemaRel);
+        if (existsSync(otherFile) && schemas.validate(JSON.parse(bytes.toString("utf8")), schemas.load(otherFile), otherFile).length === 0)
+          bad.push(`${v.id}: cross-type schema leak — ${r.kind} passed ${otherKind} schema`);
+      }
+      const otherRead = r.kind === "fact" ? F.readModelledFactDocument : F.readFactDocument;
+      try {
+        otherRead(bytes);
+        bad.push(`${v.id}: cross-type read leak — ${r.kind} read as ${otherKind}`);
+      } catch (e) {
+        if (!(e instanceof F.Refusal) || e.cls !== "kind-unknown")
+          bad.push(`${v.id}: cross-type read refused as ${e instanceof F.Refusal ? e.cls : e.message}, expected kind-unknown`);
+      }
+    }
     const reencoded = F.encode(r.tree);
     if (v.kind === "accept") {
       if (r.unknown.length === 0) bad.push(`${v.id}: an accept vector carries nothing a reader must ignore`);
@@ -181,7 +199,14 @@ export function check(root) {
       if (reencoded !== bytes.toString("utf8")) bad.push(`${v.id}: does not re-encode to its own bytes`);
     }
     if (v.kind === "hash") {
-      const digest = v.family === "identity" ? F.factId(r.value) : v.family === "lineage" ? F.lineageDigest(r.value) : F.definitionDigest(bytes);
+      const digest =
+        v.family === "identity"
+          ? F.factId(r.value)
+          : v.family === "modelled-fact"
+            ? F.modelledFactId(r.value)
+            : v.family === "lineage"
+              ? F.lineageDigest(r.value)
+              : F.definitionDigest(bytes);
       if (digest !== v.digest) bad.push(`${v.id}: digest ${v.digest} does not recompute (${digest})`);
     }
     if (v.family === "lineage" && v.lineageKey !== F.lineageKey(r.value)) bad.push(`${v.id}: lineageKey does not recompute (${F.lineageKey(r.value)})`);
@@ -248,6 +273,15 @@ function selfTest() {
     ["a schema stops admitting a valid document", (c) => {
       const s = join(c, "..", "schemas", "v1", "common.schema.json");
       writeFileSync(s, readFileSync(s, "utf8").replace('"pattern": "^[0-9a-f]{64}$"', '"pattern": "^[0-9A-F]{64}$"'));
+    }],
+    ["a modelled-fact hash digest is wrong", (c) => {
+      const m = JSON.parse(readFileSync(join(c, "manifest.json"), "utf8"));
+      m.vectors.find((v) => v.family === "modelled-fact" && v.kind === "hash").digest = "0".repeat(64);
+      writeFileSync(join(c, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
+    }],
+    ["a cross-type schema leak admits a fact as a modelled-fact", (c) => {
+      const s = join(c, "..", "schemas", "v1", "modelled-fact.schema.json");
+      writeFileSync(s, JSON.stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", $id: "modelled-fact.schema.json", type: "object" }));
     }],
     ["a law loses its negative vector", (c) => {
       const m = JSON.parse(readFileSync(join(c, "manifest.json"), "utf8"));

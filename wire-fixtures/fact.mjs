@@ -425,6 +425,175 @@ export function identityFields(f) {
   ];
 }
 export const factId = (f) => sha256Hex(frameText(identityFields(f)));
+
+// ── §11 modelled facts ───────────────────────────────────────────────────────────────────────
+export const MODEL_RUN_MODES = ["frozen", "extendedPreview", "refitPreview", "promoted"];
+const MODELLED_FACT_MEMBERS = ["kind", "wireVersion", "id", "subject", "metric", "value", "period", "asOf", "model", "uncertainty", "evidence", "disclosure"];
+const DEC_ZERO = { coefficient: 0n, scale: 0 };
+const DEC_ONE = { coefficient: 1n, scale: 0 };
+
+function readModelToken(v, at) {
+  const s = str(v, at, { nonEmpty: true });
+  if (s.includes("|")) refuse("token-invalid", `${at}: '${s}' contains '|'`);
+  return s;
+}
+
+function readContentAddress(v, at) {
+  const s = str(v, at, { nonEmpty: true });
+  if (!CONTENT_ADDRESS.test(s)) refuse("shape-invalid", `${at}: '${s}' is not a sha256 content address`);
+  return s;
+}
+
+function readModelProvenance(ctx, v, at) {
+  members(ctx, v, at, ["modelId", "modelVersion", "specHash", "datasetVintageHash", "providerId", "runMode"]);
+  const modelId = readModelToken(v.modelId, `${at}.modelId`);
+  const modelVersion = readModelToken(v.modelVersion, `${at}.modelVersion`);
+  const specHash = readContentAddress(v.specHash, `${at}.specHash`);
+  const datasetVintageHash = readContentAddress(v.datasetVintageHash, `${at}.datasetVintageHash`);
+  const providerId = readModelToken(v.providerId, `${at}.providerId`);
+  const runMode = str(v.runMode, `${at}.runMode`);
+  if (!MODEL_RUN_MODES.includes(runMode)) refuse("shape-invalid", `${at}.runMode: '${runMode}'`);
+  return { modelId, modelVersion, specHash, datasetVintageHash, providerId, runMode };
+}
+
+function readModelUncertainty(ctx, v, at) {
+  if (v === null) return null;
+  members(ctx, v, at, ["standardError", "lower", "upper", "confidenceLevel", "distributionSummary", "method"]);
+  let standardError = null;
+  if (v.standardError !== null) {
+    const se = parseDecimal(v.standardError, `${at}.standardError`);
+    if (se.coefficient < 0n) refuse("decimal-invalid", `${at}.standardError: must not be negative`);
+    standardError = v.standardError;
+  }
+  const lowerParsed = v.lower === null ? null : parseDecimal(v.lower, `${at}.lower`);
+  const upperParsed = v.upper === null ? null : parseDecimal(v.upper, `${at}.upper`);
+  let confidenceLevel = null;
+  if (v.confidenceLevel !== null) {
+    const cl = parseDecimal(v.confidenceLevel, `${at}.confidenceLevel`);
+    if (compareDecimal(cl, DEC_ZERO) <= 0 || compareDecimal(cl, DEC_ONE) >= 0)
+      refuse("decimal-invalid", `${at}.confidenceLevel: '${v.confidenceLevel}' must be strictly between 0 and 1`);
+    confidenceLevel = v.confidenceLevel;
+  }
+  let distributionSummary = null;
+  if (v.distributionSummary !== null) {
+    const b = obj(v.distributionSummary, `${at}.distributionSummary`);
+    const keys = Object.keys(b);
+    if (keys.length === 0) refuse("shape-invalid", `${at}.distributionSummary: must have at least one entry`);
+    distributionSummary = new Map();
+    for (const k of keys) {
+      str(k, `${at}.distributionSummary key`, { nonEmpty: true });
+      if (k.includes("=") || k.includes(";")) refuse("token-invalid", `${at}.distributionSummary: key '${k}' contains '=' or ';'`);
+      parseDecimal(b[k], `${at}.distributionSummary.${k}`);
+      distributionSummary.set(k, b[k]);
+    }
+  }
+  const method = str(v.method, `${at}.method`, { nonEmpty: true });
+  if ((lowerParsed === null) !== (upperParsed === null))
+    refuse("shape-invalid", `${at}: lower and upper must either both be present or both be null`);
+  if (lowerParsed !== null && compareDecimal(lowerParsed, upperParsed) > 0)
+    refuse("interval-inverted", `${at}: lower ${v.lower} exceeds upper ${v.upper}`);
+  if (confidenceLevel !== null && lowerParsed === null)
+    refuse("shape-invalid", `${at}.confidenceLevel: requires lower and upper bounds`);
+  return {
+    standardError,
+    lower: v.lower,
+    upper: v.upper,
+    confidenceLevel,
+    distributionSummary,
+    method,
+  };
+}
+
+export function modelledIdentityFields(mf) {
+  return [
+    "modelled-fact",
+    subjectRendering(mf.subject),
+    mf.metric,
+    periodRendering(mf.period),
+    mf.model.modelId,
+    mf.model.modelVersion,
+    mf.model.specHash,
+    mf.model.datasetVintageHash,
+    mf.model.providerId,
+    mf.model.runMode,
+    valueHash(mf.value),
+    ...[...mf.evidence.inputHashes].sort(ordinal),
+  ];
+}
+export const modelledFactId = (mf) => sha256Hex(frameText(modelledIdentityFields(mf)));
+
+function readModelledFactRecord(ctx, v, at) {
+  obj(v, at);
+  head(ctx, v, at, "modelled-fact");
+  members(ctx, v, at, MODELLED_FACT_MEMBERS);
+  const id = str(v.id, `${at}.id`);
+  if (!FACT_ID.test(id)) refuse("shape-invalid", `${at}.id: '${id}' is not 64 lower-case hex digits`);
+  const mf = {
+    id,
+    subject: readSubject(ctx, v.subject, `${at}.subject`),
+    metric: readMetricId(v.metric, `${at}.metric`),
+    value: readValue(ctx, v.value, `${at}.value`),
+    period: readPeriod(ctx, v.period, `${at}.period`),
+    asOf: parseInstant(v.asOf, `${at}.asOf`),
+    model: readModelProvenance(ctx, v.model, `${at}.model`),
+    uncertainty: readModelUncertainty(ctx, v.uncertainty, `${at}.uncertainty`),
+    evidence: readEvidence(ctx, v.evidence, `${at}.evidence`),
+    disclosure: readDisclosure(ctx, v.disclosure, `${at}.disclosure`),
+  };
+  const computed = modelledFactId(mf);
+  if (computed !== id) refuse("fact-id-mismatch", `${at}.id: states ${id}, the frame gives ${computed}`);
+  return mf;
+}
+
+function subjectTree(s) {
+  return new Rec([["hierarchy", s.hierarchy], ["path", s.path]]);
+}
+function periodTree(p) {
+  return new Rec([["from", p.from.text], ["to", p.to.text], ["label", p.label]]);
+}
+function evidenceTree(e) {
+  return new Rec([["resultRef", e.resultRef], ["inputHashes", e.inputHashes], ["triggerRef", e.triggerRef]]);
+}
+function disclosureTree(d) {
+  return d.kind === "restricted" ? new Rec([["kind", "restricted"], ["policy", d.policy]]) : new Rec([["kind", d.kind]]);
+}
+
+export function modelledFactValueTree(mf) {
+  const model = new Rec([
+    ["modelId", mf.model.modelId],
+    ["modelVersion", mf.model.modelVersion],
+    ["specHash", mf.model.specHash],
+    ["datasetVintageHash", mf.model.datasetVintageHash],
+    ["providerId", mf.model.providerId],
+    ["runMode", mf.model.runMode],
+  ]);
+  const u = mf.uncertainty;
+  const uncertainty =
+    u === null
+      ? null
+      : new Rec([
+          ["standardError", u.standardError],
+          ["lower", u.lower],
+          ["upper", u.upper],
+          ["confidenceLevel", u.confidenceLevel],
+          ["distributionSummary", u.distributionSummary === null ? null : new Map(u.distributionSummary)],
+          ["method", u.method],
+        ]);
+  return new Rec([
+    ["kind", "modelled-fact"],
+    ["wireVersion", WIRE_VERSION],
+    ["id", mf.id],
+    ["subject", subjectTree(mf.subject)],
+    ["metric", mf.metric],
+    ["value", valueTree(mf.value)],
+    ["period", periodTree(mf.period)],
+    ["asOf", mf.asOf.text],
+    ["model", model],
+    ["uncertainty", uncertainty],
+    ["evidence", evidenceTree(mf.evidence)],
+    ["disclosure", disclosureTree(mf.disclosure)],
+  ]);
+}
 /** §6.1 the lineage key: the four renderings joined by `|`; and its digest, what a store indexes. */
 export const lineageKey = (f) => [subjectRendering(f.subject), f.metric, periodRendering(f.period), methodIdentity(f.method)].join("|");
 export const lineageDigest = (f) => sha256Hex(lineageKey(f));
@@ -448,7 +617,6 @@ export function valueTree(v) {
   }
 }
 export function factValueTree(f) {
-  const value = valueTree(f.value);
   const m = f.method;
   const method =
     m.kind === "computed"
@@ -456,22 +624,20 @@ export function factValueTree(f) {
       : m.kind === "humanAsserted"
         ? new Rec([["kind", "humanAsserted"], ["principal", m.principal]])
         : new Rec([["kind", "imported"], ["certificate", m.certificate]]);
-  const d = f.disclosure;
-  const disclosure = d.kind === "restricted" ? new Rec([["kind", "restricted"], ["policy", d.policy]]) : new Rec([["kind", d.kind]]);
   return new Rec([
     ["kind", "fact"],
     ["wireVersion", WIRE_VERSION],
     ["id", f.id],
-    ["subject", new Rec([["hierarchy", f.subject.hierarchy], ["path", f.subject.path]])],
+    ["subject", subjectTree(f.subject)],
     ["metric", f.metric],
-    ["value", value],
-    ["period", new Rec([["from", f.period.from.text], ["to", f.period.to.text], ["label", f.period.label]])],
+    ["value", valueTree(f.value)],
+    ["period", periodTree(f.period)],
     ["asOf", f.asOf.text],
     ["method", method],
-    ["evidence", new Rec([["resultRef", f.evidence.resultRef], ["inputHashes", f.evidence.inputHashes], ["triggerRef", f.evidence.triggerRef]])],
+    ["evidence", evidenceTree(f.evidence)],
     ["confidence", f.confidence === null ? null : new Rec([["value", f.confidence.value], ["basis", f.confidence.basis]])],
     ["supersedes", f.supersedes],
-    ["disclosure", disclosure],
+    ["disclosure", disclosureTree(f.disclosure)],
   ]);
 }
 
@@ -649,14 +815,9 @@ function readStaleness(ctx, v, at) {
 }
 
 // ── top-level documents ──────────────────────────────────────────────────────────────────────
-export const DOCUMENT_KINDS = ["fact", "metricDefinition", "subjectDefinition", "metricRegistry", "subjectRegistry", "factHistory", "asOfView", "factStatus", "renderedValue"];
+export const DOCUMENT_KINDS = ["fact", "modelled-fact", "metricDefinition", "subjectDefinition", "metricRegistry", "subjectRegistry", "factHistory", "asOfView", "factStatus", "renderedValue"];
 
-/**
- * Read a document's bytes. Returns { kind, value, tree, unknown } or throws a Refusal. `tree` is
- * the canonical value tree of what was read; for a document with no unknown member its encoding
- * must equal the bytes (§3.2), and is checked here.
- */
-export function readDocument(bytes) {
+function readDocumentAs(bytes, expectedKind) {
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) refuse("not-canonical", "a byte-order mark");
   let text;
   try {
@@ -671,12 +832,16 @@ export function readDocument(bytes) {
     refuse("shape-invalid", `not JSON: ${e.message}`);
   }
   const ctx = new Ctx();
-  const kind = kindOf(raw, "$", DOCUMENT_KINDS);
+  const kind = kindOf(raw, "$", expectedKind === null ? DOCUMENT_KINDS : [expectedKind]);
   let value, tree;
   switch (kind) {
     case "fact":
       value = readFactRecord(ctx, raw, "$");
       tree = factValueTree(value);
+      break;
+    case "modelled-fact":
+      value = readModelledFactRecord(ctx, raw, "$");
+      tree = modelledFactValueTree(value);
       break;
     case "metricDefinition":
       value = readMetricDefinition(ctx, raw, "$");
@@ -749,6 +914,17 @@ export function readDocument(bytes) {
     refuse("not-canonical", "the bytes are not the canonical encoding of the document they read as");
   return { kind, value, tree, unknown: ctx.unknown };
 }
+
+/**
+ * Read a document's bytes. Returns { kind, value, tree, unknown } or throws a Refusal. `tree` is
+ * the canonical value tree of what was read; for a document with no unknown member its encoding
+ * must equal the bytes (§3.2), and is checked here.
+ */
+export const readDocument = (bytes) => readDocumentAs(bytes, null);
+/** Read a document that MUST be an observed `fact` (§5, §11.6). Refuses any other kind with `kind-unknown`. */
+export const readFactDocument = (bytes) => readDocumentAs(bytes, "fact");
+/** Read a document that MUST be a `modelled-fact` (§11, §11.6). Refuses any other kind with `kind-unknown`. */
+export const readModelledFactDocument = (bytes) => readDocumentAs(bytes, "modelled-fact");
 
 export const historyTree = (facts) => new Rec([["kind", "factHistory"], ["wireVersion", WIRE_VERSION], ["facts", facts.map(factValueTree)]]);
 export function statusTree(s) {

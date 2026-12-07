@@ -302,3 +302,70 @@ with the text.
 
 **Which revision.** Revision 1.3 of version 1 (§8). No document valid before changes its bytes or its reading; the
 corpus moves from 150 to 161 vectors and from 13 to 14 relations.
+
+## D5 — Revision 1.4: modelled facts as a distinct document kind (Phase 59, 2026-12-07)
+
+Published outputs of statistical and analytical models — parameter attributions, model-derived quantities,
+and preview or promoted evaluations of a named model fit — need a portable wire form that carries
+mandatory model provenance and optional statistical uncertainty, while guaranteeing that no model output
+can ever be confused with an observed data `Fact` (§5) or collide with an observed `Fact` id (§4).
+**Premise checked at take:** revision 1.3 holds nine document kinds, a 22-code closed `RefusalClass`
+vocabulary (§3.6), a deliberately small JSON Schema keyword subset audited by `wire-fixtures/validate.mjs`,
+and a resident reader/writer in `wire-fixtures/fact.mjs` imported by both `emit.mjs` and `validate.mjs`.
+
+**(1) Scope boundary — published model outputs and approved model quantities; forecasts stay on `Fact`
+(operator ruling Option B, 2026-12-07).** `modelled-fact` covers published model outputs and approved
+model quantities produced by a named model fit. Forecast facts computed under existing forecast
+operations (for example `forecast.*` or `fcst:` lineages) remain unchanged as `Fact` documents whose
+forecastness is derived from `period.to > asOf` (§6.5); nothing here migrates, re-keys or changes
+existing forecast lineages or histories.
+*Alternatives.* (a) Reclassify every forecast as a `modelled-fact`: breaks existing `factHistory` and
+`asOfView` lineages over forecasts and forces migration of `fcst:` stores. (b) Represent published model
+outputs as ordinary `computed` `Fact` records: allows model estimates to enter observed fact histories
+and relies on naming convention rather than structural and cryptographic separation.
+
+**(2) Structural and cryptographic separation from observed `Fact` (§11.1, §11.5, §11.6).** `ModelledFact`
+is a distinct top-level document kind (`"modelled-fact"`) with its own schema
+(`schemas/v1/modelled-fact.schema.json`), disjoint provenance members (`model` and `uncertainty` in place
+of `method`, `confidence` and `supersedes`), and a distinct identity frame label (`"modelled-fact"` where
+`Fact` frames `"fact"`). A `ModelledFact` is refused (`kind-unknown`) wherever an observed `Fact` is
+expected (`factHistory`, `asOfView`, `factStatus`, or a typed `Fact` reader), and a `Fact` is refused
+(`kind-unknown`) by a typed `ModelledFact` reader; relabelling `kind` in either direction fails required
+members (`shape-invalid`). In the identity frame (§11.5), each of the six `ModelProvenance` members
+(`modelId`, `modelVersion`, `specHash`, `datasetVintageHash`, `providerId`, `runMode`) is its own
+length-prefixed field (§4.1), so `sha256:` content addresses containing `:` never create delimiter
+ambiguity. The value hash (§4.4) enters the frame unconditionally so distinct estimates or decimal scales
+mint distinct ids; `asOf`, `period.label`, `uncertainty`, `evidence.resultRef`, `evidence.triggerRef`,
+`disclosure`, and a series `locator` stay outside identity.
+*Alternative.* Concatenating `ModelProvenance` members with `:` into a single frame field: ambiguous once
+two hash members (`specHash` and `datasetVintageHash`) both carry `sha256:` prefixes.
+
+**(3) `RefusalClass` stays closed (§3.6).** No new refusal code is added. Existing classes cover every
+`ModelledFact` refusal cleanly: `kind-unknown` (wrong document `kind` on a typed reader or inside a
+`factHistory`/`factStatus`, or unknown tagged-shape `kind`), `shape-invalid` (relabelled cross-type
+payload, missing or wrong-type member, unknown `runMode`, malformed `sha256:` content address, half
+interval, `confidenceLevel` without an interval, empty `distributionSummary`), `fact-id-mismatch` (stated
+`id` differs from the §11.5 digest — wire code unchanged, §3.6 broadened to name both `fact` and
+`modelled-fact`), `token-invalid` (`|` in `modelId`/`modelVersion`/`providerId`, or `=`/`;` in a
+`distributionSummary` key), `decimal-invalid` (bad decimal text, negative `standardError`, or
+`confidenceLevel` outside `(0, 1)`), `interval-inverted` (`lower > upper`), `instant-invalid`,
+`period-inverted`, `version-unsupported`, and `not-canonical`.
+*Alternative.* Minting `modelled-fact-id-mismatch` or `cross-type-document`: widens the closed refusal
+vocabulary for every existing reader to express conditions (`id` mismatch and unexpected `kind`) the
+existing vocabulary already names unambiguously.
+
+**(4) `ModelRunMode` and `ModelUncertainty` (§11.3, §11.4).** `ModelRunMode` is a four-value string
+enumeration (`frozen`, `extendedPreview`, `refitPreview`, `promoted`), matching §7.1's camelCase
+enumeration convention. `ModelUncertainty` is an optional flat record (`null` when absent; every member
+present when non-`null`, per §3.1 rule 5) carrying optional `standardError`, optional interval (`lower`,
+`upper`, `confidenceLevel`), optional `distributionSummary` (an ordinally sorted map of quantile or
+summary labels to decimal text), and required `method`, so hosts can report any combination of standard
+error, interval and distribution summary in one canonical shape.
+
+**(5) Additive revision; older readers fail closed.** Revision 1.4 of version 1 (§8). `wireVersion` stays
+`1`; every document valid under revision 1.3 remains valid and reads and hashes identically; an older
+reader refuses `"kind":"modelled-fact"` with `kind-unknown` and never misreads it as an observed `Fact`.
+The corpus adds the `modelled-fact` family (35 vectors: 13 positive `hash` vectors, 1 `accept` vector and
+21 `reject` vectors including cross-type and identity-mismatch refusals) and 9 relations (including two
+cross-type `ids: distinct` pairs against `identity/computed-scalar` and `identity/asserted-scalar`),
+moving from 161 to 196 vectors and from 14 to 23 relations.

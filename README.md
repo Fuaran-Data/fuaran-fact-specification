@@ -1,14 +1,15 @@
 # Fact wire specification
 
 A language-neutral, versioned specification of the **Fact**: a verified assertion that a metric of a
-subject had a value over a period, as known at an instant, made by a stated method from stated inputs.
-It fixes the record, a canonical encoding, the **identity frame** any host reproduces byte for byte, the
+subject had a value over a period, as known at an instant, made by a stated method from stated inputs —
+and of the distinct **ModelledFact** document kind for published model outputs.
+It fixes the records, a canonical encoding, the **identity frames** any host reproduces byte for byte, the
 four laws a history of facts obeys, the metric and subject definitions a host needs to read a value, and
 the one rendering of a value every host shows and compares — with an executable conformance corpus a second implementation can certify against from the text
 alone.
 
 ```
-FACT_WIRE.md      the specification. §1–§10 are normative.
+FACT_WIRE.md      the specification. §1–§11 are normative.
 schemas/v1/       one JSON Schema per document kind and per record — structural, subordinate to the text.
 wire-fixtures/    the conformance corpus. manifest.json is the authoritative enumeration.
 run.ps1           verify everything: emitter, checker, self-tests, publication boundary.
@@ -19,7 +20,8 @@ LICENSE / NOTICE  Apache-2.0.
 ## Start here
 
 - **Implementing?** §3 (canonical encoding), then §4 (identity — this is where a host is most often
-  wrong; Appendix A is the checklist), then §5 for the record and §6 for the laws.
+  wrong; Appendix A is the checklist), then §5 for the Fact record, §6 for the laws and §11 for
+  ModelledFact.
 - **Computing an id only?** §4 is self-contained: the frame, the fields, the renderings, the value
   hash, and worked examples down to the bytes.
 - **Certifying?** [`wire-fixtures/README.md`](wire-fixtures/README.md) and §9.

@@ -11,7 +11,8 @@
     "rendering",
     "history",
     "view",
-    "status"
+    "status",
+    "modelled-fact"
   ],
   "reservedFamilies": [],
   "laws": {
@@ -21,7 +22,8 @@
     "L2": [
       "identity",
       "record",
-      "history"
+      "history",
+      "modelled-fact"
     ],
     "L3": [
       "lineage",
@@ -33,12 +35,14 @@
   },
   "digests": {
     "identity": "the fact id (§4): lower-case hex SHA-256 over the identity frame, recomputed from the document's own members",
+    "modelled-fact": "the modelled-fact id (§11.5): lower-case hex SHA-256 over the modelled-fact identity frame, recomputed from the document's own members",
     "lineage": "the lineage digest (§6.1): lower-case hex SHA-256 over the UTF-8 bytes of the lineage key, recomputed from the document's own members; the vector's lineageKey is the key itself",
     "definition": "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
     "registry": "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes"
   },
   "schemas": {
     "fact": "../schemas/v1/fact.schema.json",
+    "modelled-fact": "../schemas/v1/modelled-fact.schema.json",
     "metricDefinition": "../schemas/v1/metric-definition.schema.json",
     "subjectDefinition": "../schemas/v1/subject-definition.schema.json",
     "metricRegistry": "../schemas/v1/metric-registry.schema.json",
@@ -184,6 +188,78 @@
         "history/lineage-rewritten"
       ],
       "why": "a fact's value was changed in place: each snapshot is valid alone, and together they break L1"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "identity/computed-scalar",
+        "modelled-fact/frozen-scalar"
+      ],
+      "why": "a modelled-fact id uses the 'modelled-fact' frame label and model provenance (§11.5), so it never collides with an observed fact over the same subject, metric, period, value and inputs"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "identity/asserted-scalar",
+        "modelled-fact/frozen-scalar-no-inputs"
+      ],
+      "why": "even over identical subject, metric, period, value and empty inputs, a modelled-fact id never collides with a humanAsserted fact id (§11.5)"
+    },
+    {
+      "ids": "equal",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/outside-frame-differs"
+      ],
+      "why": "asOf, period label, uncertainty, resultRef, triggerRef and disclosure are outside a modelled-fact's identity frame (§11.5)"
+    },
+    {
+      "ids": "equal",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/inputs-permuted"
+      ],
+      "why": "input hashes are sorted ordinally into the modelled-fact identity frame (§11.5)"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/run-mode-differs"
+      ],
+      "why": "runMode is inside the modelled-fact identity frame (§11.5)"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/spec-hash-differs"
+      ],
+      "why": "specHash is inside the modelled-fact identity frame (§11.5)"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/vintage-hash-differs"
+      ],
+      "why": "datasetVintageHash is inside the modelled-fact identity frame (§11.5)"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/value-differs"
+      ],
+      "why": "valueHash is inside the modelled-fact identity frame (§11.5)"
+    },
+    {
+      "ids": "distinct",
+      "vectors": [
+        "modelled-fact/frozen-scalar",
+        "modelled-fact/scale-differs"
+      ],
+      "why": "decimal text scale enters valueHash in the modelled-fact identity frame (§3.3, §11.5)"
     }
   ],
   "vectors": [
@@ -1496,6 +1572,301 @@
       "file": "status/reject-superseded-fresh.json",
       "sha256": "8b39dc3f5bc612545c4e8637394720f4dd400e02bc16d4a9326a213669af2df5",
       "rejectClass": "status-mismatch"
+    },
+    {
+      "id": "modelled-fact/frozen-scalar",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/frozen-scalar.json",
+      "sha256": "fe6968f812a3223ffd69fd27926144d343c030a8ab7f7dc2b9f6cea2b6cb8c63",
+      "digest": "97e4a6d4b4c6dd83cd764f9cc6642fe2432523b67020ca697e23c4e75bd0ac6a",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/frozen-scalar-no-inputs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/frozen-scalar-no-inputs.json",
+      "sha256": "f57ad7dfa6d2dc9fe09b8dfe38117193ba03020ada8eff634d5130fc633bfbd5",
+      "digest": "209da7839b669bed85949de70a257d7aa32c737743f787444f8a598938937f13",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/extended-preview-interval",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/extended-preview-interval.json",
+      "sha256": "acc1d5a94b72fb1af66c8293b338394c39b10b31e7a33bf845e0c8ef12e4e3aa",
+      "digest": "dfe1cfa502d601af604ef55f29783734119aa60141c39908d2aced0d8a397c56",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/refit-preview-distribution",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/refit-preview-distribution.json",
+      "sha256": "ecbf8c6f87c29424b623055f2be3c6f75cf0a3254c9232bb0c7fbef0fb6a64f4",
+      "digest": "68e26b55f57055572fc5e2bcf2a8691fe6f4b6d56d5dffde0e9a42a351e801ba",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/promoted-series",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/promoted-series.json",
+      "sha256": "a49fdddb0bcb120726359000fdf8d5c12365a9a06834a17b23ffc47dee1d5c03",
+      "digest": "4baa97da96c77681f37a15ebe01d3a3cdf637f0df3fb63c975e637bf3ade9db1",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/outside-frame-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/outside-frame-differs.json",
+      "sha256": "98c6116c67952fb34760f79e2428fa9b0bd4eea046fc636110cb7bd1051d8602",
+      "digest": "97e4a6d4b4c6dd83cd764f9cc6642fe2432523b67020ca697e23c4e75bd0ac6a",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/inputs-permuted",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/inputs-permuted.json",
+      "sha256": "cc7bac012a90510308f04f966233c545cdee4a86c8818011c805072b7fbced5e",
+      "digest": "97e4a6d4b4c6dd83cd764f9cc6642fe2432523b67020ca697e23c4e75bd0ac6a",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/run-mode-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/run-mode-differs.json",
+      "sha256": "a7380284c8496b232e46243d94430dc237cd615950d8f64afd1b82aaa9ca27b8",
+      "digest": "bf1708e87334bbf19b98edcabe77976a0aa447900b701acf1be27d6f7e5297d6",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/spec-hash-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/spec-hash-differs.json",
+      "sha256": "1e2d24fa54fc2343ba020e708fc449f0d4a49059b59deb3b730c4ec09509acb9",
+      "digest": "95af1f8e4bddf48d99bed4fa6a0c909f2dc7a47e820a47df75f16e13bfbd3650",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/vintage-hash-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/vintage-hash-differs.json",
+      "sha256": "606b8a4ed3a1089d0e79efd78098d7f1581a464278267362f60689f12e8cc85c",
+      "digest": "326c0ff11d1acf1ffe8d5508166e7f41bfa9dc57f9f84b089e932a6c832be135",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/value-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/value-differs.json",
+      "sha256": "63e390a7519417df820217a432e4656111b1e4ea3bab2656385ee59ecc83497d",
+      "digest": "a097d4187bb4d60fd5023f21912ef1236cc93c776b84587c5aeeb9dc6cc95273",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/scale-differs",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/scale-differs.json",
+      "sha256": "ffece0b2a2a27a5fa6a369d9899c9bb19330163ef7af9329ef4bb498e790adcb",
+      "digest": "0fef5ab2ed72f38cc196e3f8ad345ab2aad625419512d32f5292479da0e8fac0",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/non-ascii",
+      "family": "modelled-fact",
+      "kind": "hash",
+      "file": "modelled-fact/non-ascii.json",
+      "sha256": "ac727592730301c6763a69b764eace5d4a62495e474909e2b33a1e004245fdd1",
+      "digest": "ff58457aabf9cafa21b6c4b765adcc4413221ec96067b6d2afc20dd3d16a0205",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/accept-unknown-member",
+      "family": "modelled-fact",
+      "kind": "accept",
+      "file": "modelled-fact/accept-unknown-member.json",
+      "sha256": "38280f371e99b2fc70ee3db3e3c7e93dbca51d3683fb44cb1a3f761772c7018f",
+      "interpretation": "reads as modelled-fact/frozen-scalar, id 97e4a6d4b4c6dd83cd764f9cc6642fe2432523b67020ca697e23c4e75bd0ac6a: the unknown member is ignored",
+      "sameAs": "modelled-fact/frozen-scalar"
+    },
+    {
+      "id": "modelled-fact/reject-fact-as-modelled-fact",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-fact-as-modelled-fact.json",
+      "sha256": "0f4b3aed2cc8dba47d4bf0b9fca8cc19fa9d8084168aca25afdcca28a61dc3b8",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-modelled-fact-as-fact",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-modelled-fact-as-fact.json",
+      "sha256": "4e666766dcde82fc77929bc293b04251ed046dcc2b3a60bdede971ecdc6cde22",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-modelled-fact-in-fact-history",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-modelled-fact-in-fact-history.json",
+      "sha256": "b19c59de2970513b08831bf9b533f9cdfa47b11be201b4400efe03801557d0c9",
+      "rejectClass": "kind-unknown"
+    },
+    {
+      "id": "modelled-fact/reject-modelled-fact-in-fact-status",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-modelled-fact-in-fact-status.json",
+      "sha256": "4b86dfd86fa64eb20c7845f4c841b72c637c116de1846bfa787282202c5ee58d",
+      "rejectClass": "kind-unknown"
+    },
+    {
+      "id": "modelled-fact/reject-id-mismatch",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-id-mismatch.json",
+      "sha256": "40bab4999407242cff182cd1b3d066d75da8c9c2eeb53adf71a3b8013cb37dda",
+      "rejectClass": "fact-id-mismatch",
+      "law": "L2"
+    },
+    {
+      "id": "modelled-fact/reject-run-mode-unknown",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-run-mode-unknown.json",
+      "sha256": "c92de9eb4ae6bb919383cf804945aab6e94244b1db7409d39ecb7097f49eb2cd",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-spec-hash-invalid",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-spec-hash-invalid.json",
+      "sha256": "c84cd4abad7f03a6a8688025c4e441cfa39103a365d7dcdda449712a29b40646",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-vintage-hash-invalid",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-vintage-hash-invalid.json",
+      "sha256": "f841032b052961e2609727256833db0109e3b3718cb1e842a8e1e3ee16128b24",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-model-id-pipe",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-model-id-pipe.json",
+      "sha256": "5f04127a61a15fb2b4d9b1fee1f4edc517583629bd2108ed36fd373b9b817604",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-model-version-pipe",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-model-version-pipe.json",
+      "sha256": "e761ae374f7a696c08a5f137126963f0179dc74814cff69fbe69661a2660adfb",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-provider-id-pipe",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-provider-id-pipe.json",
+      "sha256": "26a46bffd37b5f16c532b27468355a38a8518724522813ee9f1205dfc4f5cde4",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-omitted",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-omitted.json",
+      "sha256": "eb5b0572bf29cd38a96cacb8ec404e1c76b511d3b2f777522e274ef0e50d7041",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-se-negative",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-se-negative.json",
+      "sha256": "c7bf5a9ee84f026af4b0b59843cfd462104f3900840461a482aba173ab2407ba",
+      "rejectClass": "decimal-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-interval-inverted",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-interval-inverted.json",
+      "sha256": "954c1022f14fdfc164bcd9a35ebf2771e92744b092cc0f0551f3a39034e7c410",
+      "rejectClass": "interval-inverted"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-half-interval",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-half-interval.json",
+      "sha256": "355b16a95b33747ff0c139ab7cf73ed14098b9bf4da50c4fc4977266558799ad",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-confidence-range",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-confidence-range.json",
+      "sha256": "bc5214d49bf82d63724de186156c3bdc915b7ca436f2e6c71a6938242dff3b49",
+      "rejectClass": "decimal-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-confidence-without-interval",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-confidence-without-interval.json",
+      "sha256": "3baacfeeffacbed03c921390b13d614e96dca7f914032fad09cc6235b95f5c08",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-summary-empty",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-summary-empty.json",
+      "sha256": "1f621da81345cb1a9588ec1bd931c926b6a9f7d57862bdce0f833bcba4bacf78",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-summary-key-token",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-summary-key-token.json",
+      "sha256": "3deca33f57c421f04ee454b55ae4dd4844e9ed5fdf4c52bebabf47d70a8c4fae",
+      "rejectClass": "token-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-as-of-invalid",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-as-of-invalid.json",
+      "sha256": "b66dc074c614253dd8b5b75ad703c1760bbf4e8c1e791ef26f1da8b2bd5a379a",
+      "rejectClass": "instant-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-member-order",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-member-order.json",
+      "sha256": "dd78653efc695c957b1fe1e2ba2537df1dd929c9ab12ba96a0771f23562ea672",
+      "rejectClass": "not-canonical"
     }
   ]
 }

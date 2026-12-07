@@ -406,17 +406,194 @@ reject("status", "reject-forecast-declared", statusText(base, fresh24, true, "20
 reject("status", "reject-fresh-past-window", statusText(base, fresh24, true, "2026-07-04T00:00:00Z", false, false), (x) => x.replace('"fresh":false', '"fresh":true'), "status-mismatch");
 reject("status", "reject-superseded-fresh", statusText(l1, { kind: "untilSuperseded" }, false, "2026-07-20T00:00:00Z", false, false), (x) => x.replace('"fresh":false', '"fresh":true'), "status-mismatch");
 
+// modelled-fact — §11: domain-neutral model outputs, structurally and cryptographically separated from observed Facts.
+function modelledFact(m) {
+  const mf = {
+    id: "",
+    subject: m.subject ?? { hierarchy: "product", path: ["acme", "widget-x"] },
+    metric: m.metric ?? "revenue",
+    value: m.value,
+    period: {
+      from: I(m.from ?? "2026-04-01T00:00:00Z"),
+      to: I(m.to ?? "2026-07-01T00:00:00Z"),
+      label: m.label === undefined ? "Q2-2026" : m.label,
+    },
+    asOf: I(m.asOf ?? "2026-07-02T06:00:00Z"),
+    model: {
+      modelId: m.model?.modelId ?? "elasticity-panel-v1",
+      modelVersion: m.model?.modelVersion ?? "2026-q2-v1",
+      specHash: m.model?.specHash ?? addr("model-spec-v1"),
+      datasetVintageHash: m.model?.datasetVintageHash ?? addr("dataset-vintage-2026-q2"),
+      providerId: m.model?.providerId ?? "ridge-ols",
+      runMode: m.model?.runMode ?? "frozen",
+    },
+    uncertainty: m.uncertainty ?? null,
+    evidence: {
+      resultRef: m.resultRef ?? null,
+      inputHashes: m.inputs ?? [addr("orders-2026-q2"), addr("refunds-2026-q2"), "run:2026-07-02"],
+      triggerRef: m.triggerRef ?? null,
+    },
+    disclosure: m.disclosure ?? { kind: "surfaceable" },
+  };
+  mf.id = F.modelledFactId(mf);
+  return mf;
+}
+const mfBytes = (mf) => enc(F.modelledFactValueTree(mf));
+
+const mfBase = modelledFact({ value: scalar("412000.00") });
+add("modelled-fact", "frozen-scalar", "hash", mfBytes(mfBase), { law: "L2" });
+const mfNoInputs = modelledFact({ value: scalar("412000.00"), inputs: [] });
+add("modelled-fact", "frozen-scalar-no-inputs", "hash", mfBytes(mfNoInputs), { law: "L2" });
+const mfExtended = modelledFact({
+  value: { kind: "interval", low: "390000.00", high: "435000.00" },
+  model: { runMode: "extendedPreview" },
+  uncertainty: {
+    standardError: "11479.59",
+    lower: "390000.00",
+    upper: "435000.00",
+    confidenceLevel: "0.95",
+    distributionSummary: null,
+    method: "analytic",
+  },
+});
+add("modelled-fact", "extended-preview-interval", "hash", mfBytes(mfExtended), { law: "L2" });
+const mfRefit = modelledFact({
+  value: buckets([["p90", "455000.00"], ["p10", "371000.00"], ["p50", "412000.00"]]),
+  model: { runMode: "refitPreview", providerId: "hierarchical-bayes" },
+  uncertainty: {
+    standardError: "21500.00",
+    lower: "371000.00",
+    upper: "455000.00",
+    confidenceLevel: "0.90",
+    distributionSummary: new Map([["p95", "462000.00"], ["p05", "364000.00"], ["p50", "412000.00"]]),
+    method: "posterior-draws",
+  },
+});
+add("modelled-fact", "refit-preview-distribution", "hash", mfBytes(mfRefit), { law: "L2" });
+const mfPromotedSeries = modelledFact({
+  value: { kind: "series", address: addr("modelled-weekly-2026-q2"), locator: null },
+  metric: "revenue_weekly",
+  model: { runMode: "promoted" },
+  uncertainty: {
+    standardError: "1420.50",
+    lower: null,
+    upper: null,
+    confidenceLevel: null,
+    distributionSummary: null,
+    method: "bootstrap",
+  },
+});
+add("modelled-fact", "promoted-series", "hash", mfBytes(mfPromotedSeries), { law: "L2" });
+const mfOutsideFrame = modelledFact({
+  value: scalar("412000.00"),
+  label: null,
+  asOf: "2026-08-15T12:30:00Z",
+  resultRef: "result:model-run-0815",
+  triggerRef: "schedule:weekly-model",
+  uncertainty: {
+    standardError: "8500.00",
+    lower: "395000.00",
+    upper: "429000.00",
+    confidenceLevel: "0.95",
+    distributionSummary: null,
+    method: "analytic",
+  },
+  disclosure: { kind: "restricted", policy: "licensed-panel-terms" },
+});
+add("modelled-fact", "outside-frame-differs", "hash", mfBytes(mfOutsideFrame), { law: "L2" });
+const mfPermuted = modelledFact({
+  value: scalar("412000.00"),
+  inputs: ["run:2026-07-02", addr("refunds-2026-q2"), addr("orders-2026-q2")],
+});
+add("modelled-fact", "inputs-permuted", "hash", mfBytes(mfPermuted), { law: "L2" });
+const mfModeDiffers = modelledFact({ value: scalar("412000.00"), model: { runMode: "promoted" } });
+add("modelled-fact", "run-mode-differs", "hash", mfBytes(mfModeDiffers), { law: "L2" });
+const mfSpecDiffers = modelledFact({ value: scalar("412000.00"), model: { specHash: addr("model-spec-v2") } });
+add("modelled-fact", "spec-hash-differs", "hash", mfBytes(mfSpecDiffers), { law: "L2" });
+const mfVintageDiffers = modelledFact({ value: scalar("412000.00"), model: { datasetVintageHash: addr("dataset-vintage-2026-q2-restated") } });
+add("modelled-fact", "vintage-hash-differs", "hash", mfBytes(mfVintageDiffers), { law: "L2" });
+const mfValueDiffers = modelledFact({ value: scalar("398500.00") });
+add("modelled-fact", "value-differs", "hash", mfBytes(mfValueDiffers), { law: "L2" });
+const mfScaleDiffers = modelledFact({ value: scalar("412000.0") });
+add("modelled-fact", "scale-differs", "hash", mfBytes(mfScaleDiffers), { law: "L2" });
+const mfNonAscii = modelledFact({
+  value: scalar("17"),
+  subject: { hierarchy: "store", path: ["zürich", "café-😀"] },
+  metric: "visits",
+  model: { modelId: "demand-café-😀", modelVersion: "v1-ü" },
+  inputs: ["token:ü😀"],
+});
+add("modelled-fact", "non-ascii", "hash", mfBytes(mfNonAscii), { law: "L2" });
+
+relations.push(
+  { ids: "distinct", vectors: ["identity/computed-scalar", "modelled-fact/frozen-scalar"], why: "a modelled-fact id uses the 'modelled-fact' frame label and model provenance (§11.5), so it never collides with an observed fact over the same subject, metric, period, value and inputs" },
+  { ids: "distinct", vectors: ["identity/asserted-scalar", "modelled-fact/frozen-scalar-no-inputs"], why: "even over identical subject, metric, period, value and empty inputs, a modelled-fact id never collides with a humanAsserted fact id (§11.5)" },
+  { ids: "equal", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/outside-frame-differs"], why: "asOf, period label, uncertainty, resultRef, triggerRef and disclosure are outside a modelled-fact's identity frame (§11.5)" },
+  { ids: "equal", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/inputs-permuted"], why: "input hashes are sorted ordinally into the modelled-fact identity frame (§11.5)" },
+  { ids: "distinct", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/run-mode-differs"], why: "runMode is inside the modelled-fact identity frame (§11.5)" },
+  { ids: "distinct", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/spec-hash-differs"], why: "specHash is inside the modelled-fact identity frame (§11.5)" },
+  { ids: "distinct", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/vintage-hash-differs"], why: "datasetVintageHash is inside the modelled-fact identity frame (§11.5)" },
+  { ids: "distinct", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/value-differs"], why: "valueHash is inside the modelled-fact identity frame (§11.5)" },
+  { ids: "distinct", vectors: ["modelled-fact/frozen-scalar", "modelled-fact/scale-differs"], why: "decimal text scale enters valueHash in the modelled-fact identity frame (§3.3, §11.5)" },
+);
+
+const mfBaseText = F.encode(F.modelledFactValueTree(mfBase));
+const mfExtendedText = F.encode(F.modelledFactValueTree(mfExtended));
+const mfRefitText = F.encode(F.modelledFactValueTree(mfRefit));
+add("modelled-fact", "accept-unknown-member", "accept", Buffer.from(mfBaseText.slice(0, -1) + ',"annotation":{"note":"added by a later version"}}', "utf8"), {
+  interpretation: `reads as modelled-fact/frozen-scalar, id ${mfBase.id}: the unknown member is ignored`,
+  sameAs: "modelled-fact/frozen-scalar",
+});
+
+// Cross-type refusals (§11.6): observed Fact <-> ModelledFact can never cross-parse or enter Fact histories/statuses.
+reject("modelled-fact", "reject-fact-as-modelled-fact", baseText, (x) => x.replace('"kind":"fact"', '"kind":"modelled-fact"'), "shape-invalid");
+reject("modelled-fact", "reject-modelled-fact-as-fact", mfBaseText, (x) => x.replace('"kind":"modelled-fact"', '"kind":"fact"'), "shape-invalid");
+const mfInHistoryTree = new F.Rec([["kind", "factHistory"], ["wireVersion", F.WIRE_VERSION], ["facts", [F.modelledFactValueTree(mfBase)]]]);
+add("modelled-fact", "reject-modelled-fact-in-fact-history", "reject", enc(mfInHistoryTree), { rejectClass: "kind-unknown" });
+const mfInStatusTree = new F.Rec([
+  ["kind", "factStatus"],
+  ["wireVersion", F.WIRE_VERSION],
+  ["fact", F.modelledFactValueTree(mfBase)],
+  ["staleness", new F.Rec([["kind", "untilSuperseded"]])],
+  ["current", true],
+  ["at", "2026-07-03T06:00:00Z"],
+  ["forecast", false],
+  ["fresh", true],
+]);
+add("modelled-fact", "reject-modelled-fact-in-fact-status", "reject", enc(mfInStatusTree), { rejectClass: "kind-unknown" });
+
+// ModelledFact identity, provenance, uncertainty, instant and encoding refusals.
+reject("modelled-fact", "reject-id-mismatch", mfBaseText, (x) => x.replace(mfBase.id, hex("not-this-modelled-fact")), "fact-id-mismatch", { law: "L2" });
+reject("modelled-fact", "reject-run-mode-unknown", mfBaseText, (x) => x.replace('"runMode":"frozen"', '"runMode":"exploratory"'), "shape-invalid");
+reject("modelled-fact", "reject-spec-hash-invalid", mfBaseText, (x) => x.replace(`"specHash":"${mfBase.model.specHash}"`, '"specHash":"sha1:0123456789abcdef0123456789abcdef"'), "shape-invalid");
+reject("modelled-fact", "reject-vintage-hash-invalid", mfBaseText, (x) => x.replace(`"datasetVintageHash":"${mfBase.model.datasetVintageHash}"`, '"datasetVintageHash":"not-a-hash"'), "shape-invalid");
+reject("modelled-fact", "reject-model-id-pipe", mfBaseText, (x) => x.replace('"modelId":"elasticity-panel-v1"', '"modelId":"elasticity|panel"'), "token-invalid");
+reject("modelled-fact", "reject-model-version-pipe", mfBaseText, (x) => x.replace('"modelVersion":"2026-q2-v1"', '"modelVersion":"2026|q2"'), "token-invalid");
+reject("modelled-fact", "reject-provider-id-pipe", mfBaseText, (x) => x.replace('"providerId":"ridge-ols"', '"providerId":"ridge|ols"'), "token-invalid");
+reject("modelled-fact", "reject-uncertainty-omitted", mfBaseText, (x) => x.replace(',"uncertainty":null', ""), "shape-invalid");
+reject("modelled-fact", "reject-uncertainty-se-negative", mfExtendedText, (x) => x.replace('"standardError":"11479.59"', '"standardError":"-11479.59"'), "decimal-invalid");
+reject("modelled-fact", "reject-uncertainty-interval-inverted", mfExtendedText, (x) => x.replace('"lower":"390000.00","upper":"435000.00"', '"lower":"435000.00","upper":"390000.00"'), "interval-inverted");
+reject("modelled-fact", "reject-uncertainty-half-interval", mfExtendedText, (x) => x.replace('"upper":"435000.00"', '"upper":null'), "shape-invalid");
+reject("modelled-fact", "reject-uncertainty-confidence-range", mfExtendedText, (x) => x.replace('"confidenceLevel":"0.95"', '"confidenceLevel":"1.0"'), "decimal-invalid");
+reject("modelled-fact", "reject-uncertainty-confidence-without-interval", mfExtendedText, (x) => x.replace('"lower":"390000.00","upper":"435000.00"', '"lower":null,"upper":null'), "shape-invalid");
+reject("modelled-fact", "reject-uncertainty-summary-empty", mfRefitText, (x) => x.replace('"distributionSummary":{"p05":"364000.00","p50":"412000.00","p95":"462000.00"}', '"distributionSummary":{}'), "shape-invalid");
+reject("modelled-fact", "reject-uncertainty-summary-key-token", mfRefitText, (x) => x.replace('"p05":', '"p=05":'), "token-invalid");
+reject("modelled-fact", "reject-as-of-invalid", mfBaseText, (x) => x.replace('"asOf":"2026-07-02T06:00:00Z"', '"asOf":"2026-07-02T06:00:00+00:00"'), "instant-invalid");
+reject("modelled-fact", "reject-member-order", mfBaseText, (x) => x.replace('"kind":"modelled-fact","wireVersion":1', '"wireVersion":1,"kind":"modelled-fact"'), "not-canonical");
+
 // ── digests and the manifest ─────────────────────────────────────────────────────────────────
 const DIGESTS = {
   identity: (bytes) => F.readDocument(bytes).value.id,
+  "modelled-fact": (bytes) => F.readDocument(bytes).value.id,
   lineage: (bytes) => F.lineageDigest(F.readDocument(bytes).value),
   definition: F.definitionDigest,
   registry: F.definitionDigest,
 };
 
-export const FAMILIES = ["identity", "lineage", "record", "definition", "registry", "rendering", "history", "view", "status"];
+export const FAMILIES = ["identity", "lineage", "record", "definition", "registry", "rendering", "history", "view", "status", "modelled-fact"];
 const SCHEMAS = {
   fact: "../schemas/v1/fact.schema.json",
+  "modelled-fact": "../schemas/v1/modelled-fact.schema.json",
   metricDefinition: "../schemas/v1/metric-definition.schema.json",
   subjectDefinition: "../schemas/v1/subject-definition.schema.json",
   metricRegistry: "../schemas/v1/metric-registry.schema.json",
@@ -446,12 +623,13 @@ function buildManifest() {
     reservedFamilies: [],
     laws: {
       L1: ["history"],
-      L2: ["identity", "record", "history"],
+      L2: ["identity", "record", "history", "modelled-fact"],
       L3: ["lineage", "history"],
       L4: ["view"],
     },
     digests: {
       identity: "the fact id (§4): lower-case hex SHA-256 over the identity frame, recomputed from the document's own members",
+      "modelled-fact": "the modelled-fact id (§11.5): lower-case hex SHA-256 over the modelled-fact identity frame, recomputed from the document's own members",
       lineage: "the lineage digest (§6.1): lower-case hex SHA-256 over the UTF-8 bytes of the lineage key, recomputed from the document's own members; the vector's lineageKey is the key itself",
       definition: "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
       registry: "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",

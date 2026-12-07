@@ -1,10 +1,11 @@
 # Fact wire specification
 
-**Version 1, revision 1.3** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
+**Version 1, revision 1.4** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
 had a value over a period, as known at an instant, made by a stated method from stated inputs. This
 document fixes the record, its encoding, the **identity frame** every host must reproduce byte for
 byte, the four laws a history of facts obeys, the metric and subject **definitions** a host needs to
-read a value, and the one **rendering** of a value every host shows and compares. The executable half is [`wire-fixtures/`](wire-fixtures/README.md): an implementation
+read a value, the one **rendering** of a value every host shows and compares, and the distinct
+**ModelledFact** document kind for published model outputs. The executable half is [`wire-fixtures/`](wire-fixtures/README.md): an implementation
 certifies by reading, re-encoding, re-hashing and refusing the documents it lists. Where this prose and
 the corpus disagree, that is a defect in this document; the corpus is the tie-breaker until the text is
 fixed.
@@ -19,8 +20,8 @@ says so (§9.1).
 **Key words.** MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used in the RFC 2119 sense.
 
 **Section map.** §1 scope, §2 conformance scope, §3 canonical encoding, §4 identity, §5 the Fact
-record, §6 the laws, §7 definitions and registries, §8 versioning, §9 certifying, §10 rendering. Appendix A is the
-implementation checklist; Appendix B is non-normative.
+record, §6 the laws, §7 definitions and registries, §8 versioning, §9 certifying, §10 rendering, §11
+modelled facts. Appendix A is the implementation checklist; Appendix B is non-normative.
 
 ---
 
@@ -29,8 +30,10 @@ implementation checklist; Appendix B is non-normative.
 **In scope.** The Fact record and its value, method, temporal extent, subject and metric references,
 evidence, confidence and disclosure label (§5); the identity frame and the input-hash form (§4); the
 lineage key, supersession, as-of visibility, forecastness and freshness (§6); metric and subject
-definitions, and the registry documents that list them (§7); and the rendering standard, the one text
-a value is shown as under its metric's display format (§10).
+definitions, and the registry documents that list them (§7); the rendering standard, the one text
+a value is shown as under its metric's display format (§10); and the ModelledFact document kind, its
+model provenance, optional uncertainty, domain-separated identity frame and cross-type refusal rules
+(§11).
 
 **Out of scope, deliberately.** Where facts are stored and how; who may see a fact, and the enforcement
 of any disclosure label; queries over populations of facts; signatures over a fact or a set of facts;
@@ -60,11 +63,12 @@ bytes. The rules are stated in full rather than delegated to a library.
 
 1. **No insignificant whitespace**, and no trailing newline.
 2. **UTF-8** with no byte-order mark. Every string is well-formed Unicode: a lone surrogate is refused.
-3. **A record's members are written in declaration order**, as the tables in §5–§7 give it. Not
+3. **A record's members are written in declaration order**, as the tables in §5–§7 and §11 give it. Not
    sorted.
 4. **A map's members are written in ascending ordinal order of key.** Ordinal means by UTF-16 code
    unit, compared one unit at a time, a shorter string first where one is a prefix of the other. A map
-   is the one object whose keys are data (a distribution's buckets, §5.3).
+   is an object whose keys are data (a distribution's buckets, §5.3, and a modelled fact's uncertainty
+   distribution summary, §11.4).
 5. **Every declared member is present.** An absent optional value is `null`. A list with no items is
    `[]`.
 6. **Strings** escape `"` as `\"`, `\` as `\\`, U+0008 `\b`, U+0009 `\t`, U+000A `\n`, U+000C `\f`,
@@ -136,10 +140,12 @@ lineage key (§6.1), so the separator cannot appear inside them:
 | each `subject.path` member | `>` or `\|` | `token-invalid` |
 | `metric` (a fact's metric id) | `\|` | `token-invalid` |
 | `method.operation`, `method.version` (Computed) | `:` | `token-invalid` |
-| each distribution bucket key | `=` or `;` | `token-invalid` |
+| each distribution bucket key, or uncertainty `distributionSummary` key (§11.4) | `=` or `;` | `token-invalid` |
+| `model.modelId`, `model.modelVersion`, `model.providerId` (§11.2) | `\|` | `token-invalid` |
 
-The `|` rows are what make the lineage key unambiguous (§6.1). A method's members may contain `|`: the
-method identity is the key's last field.
+The `|` rows are what make the lineage key unambiguous (§6.1) and keep modelled-fact provenance tokens
+safe in any `|`-joined host index. A method's members may contain `|`: the method identity is the key's
+last field. A `modelled-fact` document is new in revision 1.4 and carries no legacy tolerance at rest.
 
 None of these may be empty, nor may a metric id, a principal, a certificate reference, an input hash,
 a categorical value or an absence reason (`shape-invalid`). `paramHash` may be empty; it is the last
@@ -182,15 +188,15 @@ names its class; refusing it for another is not a pass.
 | Class | When |
 |---|---|
 | `not-canonical` | The bytes are not the canonical encoding of the document they read as (§3.1), or are not UTF-8. |
-| `shape-invalid` | Not JSON; a member missing or of the wrong type; an empty string where §3.5 or §7.1 forbids one; an id, address or enumeration outside its form. |
-| `kind-unknown` | A document or tagged-shape `kind` this version does not define. |
+| `shape-invalid` | Not JSON; a member missing or of the wrong type; an empty string where §3.5, §7.1 or §11 forbids one; an id, address or enumeration outside its form; a relabelled cross-type document (§11.6); an incomplete uncertainty interval or empty `distributionSummary` (§11.4). |
+| `kind-unknown` | A document or tagged-shape `kind` this version does not define, or a document whose `kind` does not match the kind a typed reader or containing document expects (§11.6). |
 | `version-unsupported` | `wireVersion` is an integer other than `1`, or a rendered value names a rendering rule this version does not define (§10.1). |
-| `decimal-invalid` | §3.3; also a negative roll-up tolerance. |
+| `decimal-invalid` | §3.3; also a negative roll-up tolerance, a negative `standardError`, or a `confidenceLevel` outside `(0, 1)` (§11.4). |
 | `instant-invalid` | §3.4. |
 | `token-invalid` | §3.5; a definition id outside §7.1's grammar. |
-| `interval-inverted` | An interval's `low` exceeds its `high`. |
+| `interval-inverted` | An interval's `low` exceeds its `high`, or an uncertainty interval's `lower` exceeds its `upper` (§11.4). |
 | `period-inverted` | A period's `from` is after its `to`. |
-| `fact-id-mismatch` | A fact's `id` is not the digest its own members frame to (§4). |
+| `fact-id-mismatch` | A `fact` or `modelled-fact` `id` is not the digest its own members frame to (§4, §11.5). |
 | `unit-invalid` | A metric's `unit` is not canonical unit text (§7.2). |
 | `display-format-invalid` | §7.1's display-format rules. |
 | `registry-unordered` | A registry's ids are not unique and ascending (§7.4). |
@@ -717,6 +723,15 @@ still refused (an empty id, a leading `.`, a space, a non-ASCII letter) each hav
 vectors that a camelCase definition, a registry ordering ids by case, and a fact naming them read and write
 unchanged.
 
+**What revision 1.4 changed, inside version 1** (`DECISIONS.md` D5). §11 defines the `modelled-fact`
+document kind for published model outputs and approved model quantities, with its own schema
+(`schemas/v1/modelled-fact.schema.json`), its own `modelled-fact` identity frame label and provenance
+fields (§11.2–§11.5), explicit cross-type refusal rules (§11.6), and the new `modelled-fact` corpus
+family. This is additive under §8: `wireVersion` stays `1`, every document valid under revision 1.3 is
+valid under revision 1.4 and reads and hashes identically, and `RefusalClass` (§3.6) stays closed with no
+new refusal code. **An older reader** (revision 1.3 or earlier) refuses a `modelled-fact` document with
+`kind-unknown` and never misreads it as an observed `Fact`.
+
 **The temporal extent moves down to Core.** Core has no period type today, so §5.4 and §3.4 specify
 one here. The first time a Compute phase needs a period (forecasting, sequences), the type moves to
 Core, and this specification then cites it as it cites Core's units, with the bytes of §3.4 and §4.3
@@ -745,6 +760,7 @@ ordinary `reject` vectors and its positive vectors ordinary `round-trip` vectors
 | Family | `digest` | Recomputed from |
 |---|---|---|
 | `identity` | the fact id, §4 | the fact's own members |
+| `modelled-fact` | the modelled-fact id, §11.5 | the modelled fact's own members |
 | `lineage` | the lineage digest, §6.1; the vector also states the `lineageKey` itself, and both are checked | the fact's own members |
 | `definition`, `registry` | the definition digest, §7.5 | the document's bytes |
 
@@ -767,7 +783,7 @@ emitter and the corpus in one change**, and `pwsh ./run.ps1` passes over the res
 
 ### 9.6 Document kinds and schemas
 
-`fact`, `metricDefinition`, `subjectDefinition`, `metricRegistry`, `subjectRegistry`, `factHistory`,
+`fact`, `modelled-fact`, `metricDefinition`, `subjectDefinition`, `metricRegistry`, `subjectRegistry`, `factHistory`,
 `asOfView`, `factStatus`, `renderedValue` — each has a JSON Schema under `schemas/v1/`, and so do the subject
 reference, value, temporal extent, method, evidence, disclosure label and staleness policy (§5,
 §7.1). The schemas are **structural and subordinate**: what a pattern cannot express (a
@@ -866,6 +882,170 @@ A `renderedValue` states one rendering, so that hosts can certify against it:
 A reader renders `value` under `metric` by the rule `rule` names and refuses a document whose `text`
 differs (`rendering-mismatch`). The corpus's `rendering` family pins every rule above.
 
+## 11. Modelled facts
+
+A **ModelledFact** (`kind` `"modelled-fact"`) is a published output or approved quantity produced by a
+statistical or analytical model — never an observed data `Fact` (§5). It is specified as a distinct
+document kind with its own schema (`schemas/v1/modelled-fact.schema.json`), mandatory model provenance,
+optional statistical uncertainty, and a domain-separated identity frame so that a model output can never
+be parsed as an observed `Fact`, can never enter a `factHistory` or `factStatus`, and can never
+hash-collide with an observed `Fact` id.
+
+### 11.1 Members
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `kind` | `"modelled-fact"` | distinct from `"fact"` (§3.2, §9.6, §11.6) |
+| 2 | `wireVersion` | integer `1` | |
+| 3 | `id` | 64 lower-case hex digits | §11.5; verified, never trusted (`fact-id-mismatch`) |
+| 4 | `subject` | SubjectRef | §5.2 |
+| 5 | `metric` | string, non-empty, without `\|` | metric id (§5.1, §3.5) |
+| 6 | `value` | FactValue | §5.3 |
+| 7 | `period` | TemporalExtent | §5.4; **valid time** |
+| 8 | `asOf` | instant | §3.4; **transaction time**: when the model output was produced |
+| 9 | `model` | ModelProvenance | §11.2; mandatory provenance of the model run |
+| 10 | `uncertainty` | ModelUncertainty or `null` | §11.4; always present on the wire (§3.1 rule 5) |
+| 11 | `evidence` | Evidence | §5.6; links to input content hashes or observed fact ids, result and trigger refs |
+| 12 | `disclosure` | Disclosure | §5.8; data a host carries, never enforced |
+
+`ModelledFact` carries no `method`, `confidence` or `supersedes` member: `model` replaces `method`,
+`uncertainty` replaces `confidence`, and observed-fact supersession chains (§6) do not apply to
+modelled facts.
+
+### 11.2 ModelProvenance
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `modelId` | string, non-empty, without `\|` | stable identifier of the model (`shape-invalid` if empty, `token-invalid` if it contains `\|`) |
+| 2 | `modelVersion` | string, non-empty, without `\|` | vintage or version identifier of the model fit (`shape-invalid` / `token-invalid`) |
+| 3 | `specHash` | `sha256:` + 64 lower-case hex digits | content address of the canonical model specification (`shape-invalid` outside this form) |
+| 4 | `datasetVintageHash` | `sha256:` + 64 lower-case hex digits | content address of the dataset vintage the model evaluated against (`shape-invalid` outside this form) |
+| 5 | `providerId` | string, non-empty, without `\|` | identifier of the method or provider that executed the model (`shape-invalid` / `token-invalid`) |
+| 6 | `runMode` | ModelRunMode | §11.3 |
+
+### 11.3 ModelRunMode
+
+A string enumeration naming how the model produced the output:
+
+| Value | Meaning |
+|---|---|
+| `"frozen"` | estimated from a stored, frozen model fit |
+| `"extendedPreview"` | preview produced by evaluating a frozen model's parameters on an extended window without refitting |
+| `"refitPreview"` | preview produced by refitting the model on updated or alternate data prior to promotion |
+| `"promoted"` | approved, promoted model output published for downstream consumption |
+
+Any other string or non-string value is refused (`shape-invalid`).
+
+### 11.4 ModelUncertainty
+
+`null`, or a record carrying optional statistical uncertainty about `value`. Every declared member MUST
+be present in declaration order (`null` when absent, §3.1 rule 5):
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `standardError` | decimal text or `null` | §3.3; MUST NOT be negative (`decimal-invalid`) |
+| 2 | `lower` | decimal text or `null` | lower bound of a point interval |
+| 3 | `upper` | decimal text or `null` | upper bound of a point interval |
+| 4 | `confidenceLevel` | decimal text or `null` | nominal interval coverage (for example `"0.95"`) |
+| 5 | `distributionSummary` | map of string → decimal text, or `null` | named quantiles or summary statistics, written in ascending ordinal key order (§3.1 rule 4) |
+| 6 | `method` | string, non-empty | how uncertainty was computed (for example `"analytic"`, `"bootstrap"`, `"posterior-draws"`) |
+
+Validation rules (checked in declaration order, each member's own form before relations between members,
+§3.6):
+
+- `standardError`, when non-`null`, MUST be non-negative (`decimal-invalid`).
+- `lower` and `upper` MUST either both be present or both be `null` (`shape-invalid`); when both are
+  present, `lower` MUST NOT exceed `upper` numerically (`interval-inverted`).
+- `confidenceLevel`, when non-`null`, MUST satisfy `0 < confidenceLevel < 1` numerically
+  (`decimal-invalid`), and `lower` and `upper` MUST both be non-`null` (`shape-invalid`).
+- `distributionSummary`, when non-`null`, MUST contain at least one entry (`shape-invalid`); each key
+  MUST be non-empty (`shape-invalid`) and MUST NOT contain `=` or `;` (`token-invalid`); each value
+  MUST be valid decimal text (§3.3, `decimal-invalid`).
+- `method` MUST be a non-empty string (`shape-invalid`).
+
+### 11.5 Identity
+
+A `ModelledFact`'s **id** is computed by the exact length-prefixed frame of §4.1 (`<utf16-length>:<field>`,
+UTF-8 bytes, SHA-256 as 64 lower-case hex digits with no prefix) over these fields in this order:
+
+| # | Field | § |
+|---|---|---|
+| 1 | the literal `modelled-fact` | domain-separation label: distinct from §4.2's `fact` |
+| 2 | the subject rendering | §4.3 |
+| 3 | the metric id, as written | §5.1 |
+| 4 | the period rendering | §4.3 |
+| 5 | `model.modelId` | §11.2 |
+| 6 | `model.modelVersion` | §11.2 |
+| 7 | `model.specHash` | §11.2 |
+| 8 | `model.datasetVintageHash` | §11.2 |
+| 9 | `model.providerId` | §11.2 |
+| 10 | `model.runMode` | §11.3 |
+| 11 | the value hash | §4.4 (64 lower-case hex digits, bare hex) |
+| 12… | each `evidence.inputHashes` entry, sorted ascending ordinally (§3.1 rule 4); duplicates kept | §4.5, §5.6 |
+
+Each member of `ModelProvenance` occupies its own length-prefixed field so that colons inside `sha256:`
+content addresses (`specHash`, `datasetVintageHash`) or identifiers can never introduce delimiter
+ambiguity. The value hash (§4.4) enters the frame unconditionally, so two different estimated values (or
+two different decimal scales, §3.3) always produce distinct ids. Because Field 1 is `modelled-fact`
+(`13:modelled-fact`) where an observed `Fact` carries `fact` (`4:fact`), no `ModelledFact` can ever share
+an id with an observed `Fact` over any combination of inputs.
+
+**What is outside identity.** Not in the frame, so changing any of them leaves `id` unchanged: `asOf`,
+the period's `label`, `uncertainty`, `evidence.resultRef`, `evidence.triggerRef`, `disclosure`, and a
+series' `locator`.
+
+**Worked example.** `modelled-fact/frozen-scalar` carries the exact same subject (`product/acme>widget-x`),
+metric (`revenue`), period (`Q2-2026`), value (`scalar` `412000.00`), and `evidence.inputHashes` as
+`identity/computed-scalar` (§4.7). Its fields are
+
+```
+modelled-fact
+product/acme>widget-x
+revenue
+2026-04-01T00:00:00.0000000Z..2026-07-01T00:00:00.0000000Z
+elasticity-panel-v1
+2026-q2-v1
+sha256:2819c99bbb8cea4dd3afb8006533f00a031407c3846a2efb41e13beeadf8ffbf
+sha256:8c55e2b2427d11ca6d9fc88f919739405e6ac8871ba3df89b70dbdf61095a10b
+ridge-ols
+frozen
+3cf77e4b262892289e7360569bd52f0552c753dffab76d7ce4e7797222bd3a56
+run:2026-07-02
+sha256:1a682bcc89e6417f401d90a50051940f24f2d52cd06efd117ec522a9bbf0adaa
+sha256:24784b6201704fe16bf715429e781c2c6b0b8dfe138f68d3bd976eec0e72ad0c
+```
+
+Its frame is the single line
+
+```
+13:modelled-fact21:product/acme>widget-x7:revenue58:2026-04-01T00:00:00.0000000Z..2026-07-01T00:00:00.0000000Z19:elasticity-panel-v110:2026-q2-v171:sha256:2819c99bbb8cea4dd3afb8006533f00a031407c3846a2efb41e13beeadf8ffbf71:sha256:8c55e2b2427d11ca6d9fc88f919739405e6ac8871ba3df89b70dbdf61095a10b9:ridge-ols6:frozen64:3cf77e4b262892289e7360569bd52f0552c753dffab76d7ce4e7797222bd3a5614:run:2026-07-0271:sha256:1a682bcc89e6417f401d90a50051940f24f2d52cd06efd117ec522a9bbf0adaa71:sha256:24784b6201704fe16bf715429e781c2c6b0b8dfe138f68d3bd976eec0e72ad0c
+```
+
+and its id is `97e4a6d4b4c6dd83cd764f9cc6642fe2432523b67020ca697e23c4e75bd0ac6a`, distinct from
+`identity/computed-scalar`'s `10d2b0e4ad62672234d0e62f66b72499dbb5c240099318a7030884aa26caefeb`.
+
+### 11.6 Cross-type refusal and scope boundary
+
+Observed `Fact` records and `ModelledFact` records are disjoint document kinds, and `RefusalClass` (§3.6)
+remains closed:
+
+1. **Typed readers fail closed on the other kind (`kind-unknown`).** A reader invoked for observed
+   `Fact` documents — including the `facts` list of a `factHistory` (§6.2), the `history` of an
+   `asOfView` (§6.4), and the `fact` member of a `factStatus` (§6.6) — MUST refuse any document with
+   `kind` `"modelled-fact"` for class `kind-unknown`. Symmetrically, a reader invoked for `ModelledFact`
+   documents MUST refuse any document with `kind` `"fact"` (or any other document kind) for class
+   `kind-unknown`.
+2. **Relabelled payloads fail structural validation (`shape-invalid`).** Changing `kind` from `"fact"`
+   to `"modelled-fact"` (or `"modelled-fact"` to `"fact"`) without transforming the record fails
+   required-member validation with `shape-invalid`, because the member sets (`method`/`confidence`/`supersedes`
+   versus `model`/`uncertainty`) are disjoint.
+3. **Identity verification reuses `fact-id-mismatch`.** A `modelled-fact` document whose `id` does not
+   equal the digest of §11.5 is refused with `fact-id-mismatch` — the same closed wire code as §4.
+4. **Scope boundary with forecast facts.** `modelled-fact` carries published model outputs and approved
+   model quantities. Forecast `Fact` records produced under existing forecast methods (such as `forecast.*`
+   or `fcst:` lineages) remain ordinary `Fact` documents whose forecastness is derived from `period.to > asOf`
+   (§6.5) and are unchanged by this section (`DECISIONS.md` D5).
+
 ---
 
 ## Appendix A — implementation checklist
@@ -888,6 +1068,9 @@ Ordered by how often each is the thing that is wrong.
     prefix from §10.4's table — never the reader's locale (§10).
 12. A definition id is **case-sensitive**: never folded or normalised, and ordered ordinally in a registry,
     upper case before lower — never by a culture's collation (§7.1).
+13. A `ModelledFact` frames with the literal `modelled-fact`, puts each of the six `ModelProvenance`
+    members in its own frame field, always includes `valueHash`, leaves `uncertainty` outside identity,
+    and is refused (`kind-unknown`) wherever an observed `Fact` is expected (§11).
 
 ## Appendix B — non-normative: the resident emitter
 

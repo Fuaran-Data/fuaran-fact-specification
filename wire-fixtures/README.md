@@ -22,6 +22,7 @@ rendering/      the rendering standard, rule 1 (§10)
 history/        L1 append-only, L2 inside a history, L3 supersession shape
 view/           L4 as-of visibility
 status/         forecastness and freshness, derived
+modelled-fact/  domain-separated ModelledFact documents, provenance, uncertainty and cross-type refusals
 ```
 
 **Counts are not written here.** The manifest is the enumeration.
