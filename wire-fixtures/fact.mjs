@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 
 export const WIRE_VERSION = 1;
+export const MAX_DEPTH = 64;
 
 // ── §3.6 the closed reject vocabulary ────────────────────────────────────────────────────────
 export const REJECT_CLASSES = [
@@ -170,10 +171,182 @@ export function encode(v) {
   throw new Error("internal: cannot encode " + typeof v);
 }
 
+// ── §3.1 strict JSON reader (depth bound, no duplicate keys, exact document key order) ───────
+function parseJson(text) {
+  const n = text.length;
+  let pos = 0;
+  const keyOrder = new WeakMap();
+  const fail = (msg) => refuse("shape-invalid", `not JSON: ${msg} at ${pos}`);
+  const isWs = (c) => c === " " || c === "\t" || c === "\n" || c === "\r";
+  const isDigit = (c) => c >= "0" && c <= "9";
+  const hexValue = (c) => {
+    const code = c.charCodeAt(0);
+    if (code >= 0x30 && code <= 0x39) return code - 0x30;
+    if (code >= 0x61 && code <= 0x66) return code - 0x61 + 10;
+    if (code >= 0x41 && code <= 0x46) return code - 0x41 + 10;
+    return -1;
+  };
+  const skipWs = () => {
+    while (pos < n && isWs(text[pos])) pos++;
+  };
+  const expect = (c) => {
+    if (pos < n && text[pos] === c) pos++;
+    else fail(`expected '${c}'`);
+  };
+  const literal = (word, val) => {
+    if (text.startsWith(word, pos)) {
+      pos += word.length;
+      return val;
+    }
+    fail("unexpected token");
+  };
+  const parseString = () => {
+    expect('"');
+    let out = "";
+    while (true) {
+      if (pos >= n) fail("unterminated string");
+      const c = text[pos];
+      if (c === '"') {
+        pos++;
+        return out;
+      }
+      if (c === "\\") {
+        if (pos + 1 >= n) fail("unterminated escape");
+        const e = text[pos + 1];
+        pos += 2;
+        switch (e) {
+          case '"': out += '"'; break;
+          case "\\": out += "\\"; break;
+          case "/": out += "/"; break;
+          case "b": out += "\b"; break;
+          case "f": out += "\f"; break;
+          case "n": out += "\n"; break;
+          case "r": out += "\r"; break;
+          case "t": out += "\t"; break;
+          case "u": {
+            if (pos + 4 > n) fail("short \\u escape");
+            let v = 0;
+            for (let k = 0; k < 4; k++) {
+              const h = hexValue(text[pos + k]);
+              if (h < 0) fail("bad \\u escape");
+              v = v * 16 + h;
+            }
+            out += String.fromCharCode(v);
+            pos += 4;
+            break;
+          }
+          default: fail("bad escape");
+        }
+      } else if (c.charCodeAt(0) < 0x20) {
+        fail("control character in a string");
+      } else {
+        out += c;
+        pos++;
+      }
+    }
+  };
+  const parseNumber = () => {
+    const start = pos;
+    const digits = () => {
+      const s = pos;
+      while (pos < n && isDigit(text[pos])) pos++;
+      return pos - s;
+    };
+    if (pos < n && text[pos] === "-") pos++;
+    if (pos < n && text[pos] === "0") pos++;
+    else if (digits() === 0) fail("bad number");
+    if (pos < n && text[pos] === ".") {
+      pos++;
+      if (digits() === 0) fail("bad fraction");
+    }
+    if (pos < n && (text[pos] === "e" || text[pos] === "E")) {
+      pos++;
+      if (pos < n && (text[pos] === "+" || text[pos] === "-")) pos++;
+      if (digits() === 0) fail("bad exponent");
+    }
+    return Number(text.slice(start, pos));
+  };
+  const parseValue = (depth) => {
+    skipWs();
+    if (pos >= n) fail("unexpected end");
+    const c = text[pos];
+    if (c === "{") {
+      const nextDepth = depth + 1;
+      if (nextDepth > MAX_DEPTH) fail(`maximum nesting depth (${MAX_DEPTH}) exceeded`);
+      pos++;
+      skipWs();
+      const o = Object.create(null);
+      const keys = [];
+      const seen = new Set();
+      if (pos < n && text[pos] === "}") {
+        pos++;
+      } else {
+        while (true) {
+          skipWs();
+          const k = parseString();
+          if (seen.has(k)) fail(`duplicate member '${k}'`);
+          seen.add(k);
+          keys.push(k);
+          skipWs();
+          expect(":");
+          o[k] = parseValue(nextDepth);
+          skipWs();
+          if (pos < n && text[pos] === ",") pos++;
+          else {
+            expect("}");
+            break;
+          }
+        }
+      }
+      keyOrder.set(o, keys);
+      return o;
+    }
+    if (c === "[") {
+      const nextDepth = depth + 1;
+      if (nextDepth > MAX_DEPTH) fail(`maximum nesting depth (${MAX_DEPTH}) exceeded`);
+      pos++;
+      skipWs();
+      const a = [];
+      if (pos < n && text[pos] === "]") {
+        pos++;
+      } else {
+        while (true) {
+          a.push(parseValue(nextDepth));
+          skipWs();
+          if (pos < n && text[pos] === ",") pos++;
+          else {
+            expect("]");
+            break;
+          }
+        }
+      }
+      return a;
+    }
+    if (c === '"') return parseString();
+    if (c === "t") return literal("true", true);
+    if (c === "f") return literal("false", false);
+    if (c === "n") return literal("null", null);
+    if (c === "-" || isDigit(c)) return parseNumber();
+    fail("unexpected character");
+  };
+  const value = parseValue(0);
+  skipWs();
+  if (pos !== n) fail("trailing content");
+  return { value, keyOrder };
+}
+
 // ── the reader's shape helpers ───────────────────────────────────────────────────────────────
 class Ctx {
-  constructor() {
+  constructor(keyOrder) {
     this.unknown = [];
+    this.keyOrder = keyOrder;
+    this.nonCanonical = null;
+  }
+  keysOf(v) {
+    return this.keyOrder.get(v) ?? Object.keys(v);
+  }
+  noteNonCanonical(msg) {
+    if (this.nonCanonical === null) this.nonCanonical = msg;
   }
 }
 function obj(v, at) {
@@ -183,9 +356,21 @@ function obj(v, at) {
 /** Take the declared members of a record, noting any member it does not declare. */
 function members(ctx, v, at, names) {
   obj(v, at);
-  for (const k of Object.keys(v)) if (!names.includes(k)) ctx.unknown.push(`${at}.${k}`);
-  for (const n of names) if (!(n in v)) refuse("shape-invalid", `${at}: member '${n}' is missing`);
+  const docKeys = ctx.keysOf(v);
+  for (const k of docKeys) if (!names.includes(k)) ctx.unknown.push(`${at}.${k}`);
+  for (const n of names) if (!Object.hasOwn(v, n)) refuse("shape-invalid", `${at}: member '${n}' is missing`);
+  const knownInDoc = docKeys.filter((k) => names.includes(k));
+  if (knownInDoc.length !== names.length || knownInDoc.some((k, i) => k !== names[i]))
+    ctx.noteNonCanonical(`${at}: declared members are not in declaration order`);
   return v;
+}
+function checkMapOrder(ctx, at, keys) {
+  for (let i = 1; i < keys.length; i++) {
+    if (ordinal(keys[i - 1], keys[i]) >= 0) {
+      ctx.noteNonCanonical(`${at}: map keys '${keys[i - 1]}' then '${keys[i]}' are not in ascending ordinal order`);
+      return;
+    }
+  }
 }
 function str(v, at, { nonEmpty = false } = {}) {
   if (typeof v !== "string") refuse("shape-invalid", `${at}: expected a string`);
@@ -209,13 +394,13 @@ function arr(v, at) {
 }
 function kindOf(v, at, known) {
   obj(v, at);
-  if (typeof v.kind !== "string") refuse("shape-invalid", `${at}.kind: expected a string`);
+  if (!Object.hasOwn(v, "kind") || typeof v.kind !== "string") refuse("shape-invalid", `${at}.kind: expected a string`);
   if (!known.includes(v.kind)) refuse("kind-unknown", `${at}.kind: '${v.kind}' is not one of ${known.join(", ")}`);
   return v.kind;
 }
 function head(ctx, v, at, kind) {
-  if (v.kind !== kind) refuse("kind-unknown", `${at}.kind: expected '${kind}'`);
-  if (!("wireVersion" in v)) refuse("shape-invalid", `${at}: member 'wireVersion' is missing`);
+  if (!Object.hasOwn(v, "kind") || v.kind !== kind) refuse("kind-unknown", `${at}.kind: expected '${kind}'`);
+  if (!Object.hasOwn(v, "wireVersion")) refuse("shape-invalid", `${at}: member 'wireVersion' is missing`);
   if (!Number.isInteger(v.wireVersion)) refuse("shape-invalid", `${at}.wireVersion: expected an integer`);
   if (v.wireVersion !== WIRE_VERSION) refuse("version-unsupported", `${at}.wireVersion: ${v.wireVersion}`);
 }
@@ -274,8 +459,9 @@ function readValue(ctx, v, at) {
     case "distribution": {
       members(ctx, v, at, ["kind", "buckets"]);
       const b = obj(v.buckets, `${at}.buckets`);
-      const keys = Object.keys(b);
+      const keys = ctx.keysOf(b);
       if (keys.length === 0) refuse("shape-invalid", `${at}.buckets: a distribution has at least one bucket`);
+      checkMapOrder(ctx, `${at}.buckets`, keys);
       const buckets = new Map();
       for (const k of keys) {
         str(k, `${at}.buckets key`, { nonEmpty: true });
@@ -477,8 +663,9 @@ function readModelUncertainty(ctx, v, at) {
   let distributionSummary = null;
   if (v.distributionSummary !== null) {
     const b = obj(v.distributionSummary, `${at}.distributionSummary`);
-    const keys = Object.keys(b);
+    const keys = ctx.keysOf(b);
     if (keys.length === 0) refuse("shape-invalid", `${at}.distributionSummary: must have at least one entry`);
+    checkMapOrder(ctx, `${at}.distributionSummary`, keys);
     distributionSummary = new Map();
     for (const k of keys) {
       str(k, `${at}.distributionSummary key`, { nonEmpty: true });
@@ -825,13 +1012,8 @@ function readDocumentAs(bytes, expectedKind) {
   } catch {
     refuse("not-canonical", "the bytes are not UTF-8");
   }
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch (e) {
-    refuse("shape-invalid", `not JSON: ${e.message}`);
-  }
-  const ctx = new Ctx();
+  const { value: raw, keyOrder } = parseJson(text);
+  const ctx = new Ctx(keyOrder);
   const kind = kindOf(raw, "$", expectedKind === null ? DOCUMENT_KINDS : [expectedKind]);
   let value, tree;
   switch (kind) {
@@ -910,6 +1092,7 @@ function readDocumentAs(bytes, expectedKind) {
       break;
     }
   }
+  if (ctx.nonCanonical !== null) refuse("not-canonical", ctx.nonCanonical);
   if (ctx.unknown.length === 0 && encode(tree) !== text)
     refuse("not-canonical", "the bytes are not the canonical encoding of the document they read as");
   return { kind, value, tree, unknown: ctx.unknown };

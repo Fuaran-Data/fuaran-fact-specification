@@ -45,7 +45,8 @@
         "buckets": {
           "type": "object",
           "minProperties": 1,
-          "propertyNames": { "type": "string", "pattern": "^[^=;]+$" }
+          "propertyNames": { "type": "string", "pattern": "^[^=;]+$" },
+          "additionalProperties": { "$ref": "common.schema.json#/$defs/decimal" }
         }
       }
     },

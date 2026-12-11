@@ -30,7 +30,7 @@ const KINDS = ["round-trip", "hash", "reject", "accept"];
 const SUPPORTED = new Set([
   "$schema", "$id", "$ref", "$defs", "title", "description",
   "type", "const", "enum", "pattern", "minLength", "minimum", "maximum",
-  "items", "minItems", "properties", "required", "propertyNames", "minProperties", "oneOf",
+  "items", "minItems", "properties", "additionalProperties", "required", "propertyNames", "minProperties", "oneOf",
 ]);
 
 function schemaChecker(schemaRoot) {
@@ -69,7 +69,7 @@ function schemaChecker(schemaRoot) {
       const actual = typeOf(value);
       if (!types.includes(actual) && !(actual === "integer" && types.includes("number"))) bad.push(`${at}: expected ${types.join("|")}, got ${actual}`);
     }
-    if ("const" in schema && JSON.stringify(value) !== JSON.stringify(schema.const)) bad.push(`${at}: expected ${JSON.stringify(schema.const)}`);
+    if (Object.hasOwn(schema, "const") && JSON.stringify(value) !== JSON.stringify(schema.const)) bad.push(`${at}: expected ${JSON.stringify(schema.const)}`);
     if (schema.enum && !schema.enum.some((e) => JSON.stringify(e) === JSON.stringify(value))) bad.push(`${at}: not one of ${JSON.stringify(schema.enum)}`);
     if (typeof value === "string") {
       if (schema.pattern && !new RegExp(schema.pattern, "u").test(value)) bad.push(`${at}: does not match ${schema.pattern}`);
@@ -84,8 +84,16 @@ function schemaChecker(schemaRoot) {
       if (schema.items) value.forEach((x, i) => bad.push(...validate(x, schema.items, file, `${at}[${i}]`)));
     }
     if (typeOf(value) === "object") {
-      for (const r of schema.required ?? []) if (!(r in value)) bad.push(`${at}: missing '${r}'`);
-      for (const [p, s] of Object.entries(schema.properties ?? {})) if (p in value) bad.push(...validate(value[p], s, file, `${at}.${p}`));
+      for (const r of schema.required ?? []) if (!Object.hasOwn(value, r)) bad.push(`${at}: missing '${r}'`);
+      for (const [p, s] of Object.entries(schema.properties ?? {})) if (Object.hasOwn(value, p)) bad.push(...validate(value[p], s, file, `${at}.${p}`));
+      if (Object.hasOwn(schema, "additionalProperties")) {
+        const declared = schema.properties ?? {};
+        for (const k of Object.keys(value)) {
+          if (Object.hasOwn(declared, k)) continue;
+          if (schema.additionalProperties === false) bad.push(`${at}: unexpected member '${k}'`);
+          else if (schema.additionalProperties !== true) bad.push(...validate(value[k], schema.additionalProperties, file, `${at}.${k}`));
+        }
+      }
       if (schema.propertyNames) for (const k of Object.keys(value)) bad.push(...validate(k, schema.propertyNames, file, `${at} key '${k}'`));
       if (schema.minProperties !== undefined && Object.keys(value).length < schema.minProperties) bad.push(`${at}: fewer than ${schema.minProperties} members`);
     }
@@ -299,7 +307,29 @@ function selfTest() {
       rmSync(scratch, { recursive: true, force: true });
     }
   }
-  console.log(`validate self-test: red on each of ${mutations.length} mutations`);
+  // Negative schema checks: map additionalProperties must reject non-decimal and object values.
+  const schemas = schemaChecker(HERE);
+  const factSchemaFile = join(HERE, "..", "schemas", "v1", "fact.schema.json");
+  const factSchema = schemas.load(factSchemaFile);
+  const mfSchemaFile = join(HERE, "..", "schemas", "v1", "modelled-fact.schema.json");
+  const mfSchema = schemas.load(mfSchemaFile);
+  const distDoc = JSON.parse(readFileSync(join(HERE, "identity", "asserted-distribution.json"), "utf8"));
+  const mfDistDoc = JSON.parse(readFileSync(join(HERE, "modelled-fact", "refit-preview-distribution.json"), "utf8"));
+  const schemaNegatives = [
+    ["fact-value buckets number value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = 371000; return schemas.validate(d, factSchema, factSchemaFile); }],
+    ["fact-value buckets object value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = { raw: "371000" }; return schemas.validate(d, factSchema, factSchemaFile); }],
+    ["fact-value buckets non-decimal string", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = "not-a-decimal"; return schemas.validate(d, factSchema, factSchemaFile); }],
+    ["modelled-fact distributionSummary number value", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = 364000; return schemas.validate(d, mfSchema, mfSchemaFile); }],
+    ["modelled-fact distributionSummary object value", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = { raw: "364000" }; return schemas.validate(d, mfSchema, mfSchemaFile); }],
+    ["modelled-fact distributionSummary non-decimal string", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = "not-a-decimal"; return schemas.validate(d, mfSchema, mfSchemaFile); }],
+  ];
+  for (const [what, run] of schemaNegatives) {
+    if (run().length === 0) throw new Error(`self-test: schema admitted ${what}`);
+  }
+  // Confirm prototype-chain names are not treated as own properties by validate or fact.mjs.
+  const protoCheck = schemas.validate({}, { type: "object", required: ["toString", "constructor"] }, factSchemaFile);
+  if (protoCheck.length !== 2) throw new Error(`self-test: required check saw prototype properties (${protoCheck.length})`);
+  console.log(`validate self-test: red on each of ${mutations.length} mutations and ${schemaNegatives.length} schema negatives`);
 }
 
 const arg = process.argv[2];

@@ -210,6 +210,11 @@ reject("record", "reject-interval-inverted", F.encode(F.factValueTree(intervalFa
 reject("record", "reject-bucket-key", F.encode(F.factValueTree(assertedWithInputs)), (t) => t.replace('"p10":', '"p=10":'), "token-invalid");
 reject("record", "reject-bucket-key-semicolon", F.encode(F.factValueTree(assertedWithInputs)), (t) => t.replace('"p10":', '"p;10":'), "token-invalid");
 reject("record", "reject-escape-uppercase-hex", F.encode(F.factValueTree(fact({ value: { kind: "categorical", value: "a\u001fb" }, metric: "account_status", method: asserted(), inputs: [] }))), (t) => t.replace("\\u001f", "\\u001F"), "not-canonical");
+reject("record", "reject-duplicate-key", baseText, (t) => t.replace('"metric":"revenue"', '"metric":"revenue","metric":"revenue"'), "shape-invalid");
+reject("record", "reject-duplicate-key-with-unknown-member", baseText, (t) => t.replace('"metric":"revenue"', '"metric":"revenue","metric":"revenue"').slice(0, -1) + ',"_ext":1}', "shape-invalid");
+reject("record", "reject-member-order-with-unknown-member", baseText, (t) => t.replace(/"kind":"fact","wireVersion":1/, '"wireVersion":1,"kind":"fact"').slice(0, -1) + ',"_ext":1}', "not-canonical");
+reject("record", "reject-buckets-order-with-unknown-member", F.encode(F.factValueTree(assertedWithInputs)), (t) => t.replace('"p10":"371000","p50":"410000","p90":"455000"', '"p90":"455000","p10":"371000","p50":"410000"').slice(0, -1) + ',"_ext":1}', "not-canonical");
+reject("record", "reject-nesting-depth", baseText, (t) => t.slice(0, -1) + ',"_ext":' + "[".repeat(64) + "1" + "]".repeat(64) + "}", "shape-invalid");
 // accept — forward compatibility: a member a reader does not know is ignored.
 add("record", "accept-unknown-member", "accept", Buffer.from(baseText.slice(0, -1) + ',"annotation":{"note":"added by a later version"}}', "utf8"), {
   interpretation: `reads as identity/computed-scalar, id ${base.id}: the unknown member is ignored`,
@@ -580,6 +585,9 @@ reject("modelled-fact", "reject-uncertainty-summary-empty", mfRefitText, (x) => 
 reject("modelled-fact", "reject-uncertainty-summary-key-token", mfRefitText, (x) => x.replace('"p05":', '"p=05":'), "token-invalid");
 reject("modelled-fact", "reject-as-of-invalid", mfBaseText, (x) => x.replace('"asOf":"2026-07-02T06:00:00Z"', '"asOf":"2026-07-02T06:00:00+00:00"'), "instant-invalid");
 reject("modelled-fact", "reject-member-order", mfBaseText, (x) => x.replace('"kind":"modelled-fact","wireVersion":1', '"wireVersion":1,"kind":"modelled-fact"'), "not-canonical");
+reject("modelled-fact", "reject-duplicate-key-with-unknown-member", mfBaseText, (x) => x.replace('"metric":"revenue"', '"metric":"revenue","metric":"revenue"').slice(0, -1) + ',"_ext":1}', "shape-invalid");
+reject("modelled-fact", "reject-member-order-with-unknown-member", mfBaseText, (x) => x.replace('"kind":"modelled-fact","wireVersion":1', '"wireVersion":1,"kind":"modelled-fact"').slice(0, -1) + ',"_ext":1}', "not-canonical");
+reject("modelled-fact", "reject-uncertainty-summary-order-with-unknown-member", mfRefitText, (x) => x.replace('"p05":"364000.00","p50":"412000.00","p95":"462000.00"', '"p95":"462000.00","p50":"412000.00","p05":"364000.00"').slice(0, -1) + ',"_ext":1}', "not-canonical");
 
 // ── digests and the manifest ─────────────────────────────────────────────────────────────────
 const DIGESTS = {

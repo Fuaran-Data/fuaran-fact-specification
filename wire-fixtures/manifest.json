@@ -856,6 +856,46 @@
       "rejectClass": "not-canonical"
     },
     {
+      "id": "record/reject-duplicate-key",
+      "family": "record",
+      "kind": "reject",
+      "file": "record/reject-duplicate-key.json",
+      "sha256": "eda82e5bd9bb66e2aa0734504698e58613f06b04fe93c04650ffdb142597b25e",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "record/reject-duplicate-key-with-unknown-member",
+      "family": "record",
+      "kind": "reject",
+      "file": "record/reject-duplicate-key-with-unknown-member.json",
+      "sha256": "546a81edfb66f9cf52719836fb02b33db8be755ea6cfc02871eceb21895efcd7",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "record/reject-member-order-with-unknown-member",
+      "family": "record",
+      "kind": "reject",
+      "file": "record/reject-member-order-with-unknown-member.json",
+      "sha256": "416b046418730b5f8179ba32dc0ae736dfa962d57ef45a447b19f6dcd57dce2c",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "record/reject-buckets-order-with-unknown-member",
+      "family": "record",
+      "kind": "reject",
+      "file": "record/reject-buckets-order-with-unknown-member.json",
+      "sha256": "61d0c9633d58e06c9a9394529b4480b895747455767dc7bca731a36c8f67e73f",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "record/reject-nesting-depth",
+      "family": "record",
+      "kind": "reject",
+      "file": "record/reject-nesting-depth.json",
+      "sha256": "ce2c1ae894f8020c27811f58e729ca9b363892cd6b86e5788a839b523de156f9",
+      "rejectClass": "shape-invalid"
+    },
+    {
       "id": "record/accept-unknown-member",
       "family": "record",
       "kind": "accept",
@@ -1866,6 +1906,30 @@
       "kind": "reject",
       "file": "modelled-fact/reject-member-order.json",
       "sha256": "dd78653efc695c957b1fe1e2ba2537df1dd929c9ab12ba96a0771f23562ea672",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "modelled-fact/reject-duplicate-key-with-unknown-member",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-duplicate-key-with-unknown-member.json",
+      "sha256": "b57b84df923a5ce630bac61e845c21eeb510aec3e0def6531fa16f4f93d02a96",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "modelled-fact/reject-member-order-with-unknown-member",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-member-order-with-unknown-member.json",
+      "sha256": "133baa9fadeadb39a69ed63541d3adfa5a0a8458baa45cb445d37ba76b027b1c",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "modelled-fact/reject-uncertainty-summary-order-with-unknown-member",
+      "family": "modelled-fact",
+      "kind": "reject",
+      "file": "modelled-fact/reject-uncertainty-summary-order-with-unknown-member.json",
+      "sha256": "4ad8b014f048a41988222d8930f31cf59caa3d20e8818dc17d5efec1730a9d47",
       "rejectClass": "not-canonical"
     }
   ]

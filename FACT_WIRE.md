@@ -1,6 +1,6 @@
 # Fact wire specification
 
-**Version 1, revision 1.4** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
+**Version 1, revision 1.5** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
 had a value over a period, as known at an instant, made by a stated method from stated inputs. This
 document fixes the record, its encoding, the **identity frame** every host must reproduce byte for
 byte, the four laws a history of facts obeys, the metric and subject **definitions** a host needs to
@@ -79,6 +79,13 @@ bytes. The rules are stated in full rather than delegated to a library.
 8. **No other number appears on the wire.** A quantity is decimal text (§3.3); an instant is text
    (§3.4).
 9. **Booleans** are `true` and `false`.
+10. **No duplicate object member names.** Every JSON object at every nesting depth — top-level records,
+    nested records, maps, and unknown extension objects alike — MUST have unique member names. A
+    duplicate member name is refused unconditionally (`shape-invalid`).
+11. **Maximum container nesting depth: 64.** JSON containers (`{...}` and `[...]`) nested deeper than
+    64 levels (`MaxDepth = 64`) MUST be refused (`shape-invalid`). Every valid document defined by
+    this specification nests to depth at most 6; 64 leaves ample headroom for unknown extension
+    members while preventing stack overflow on hostile input across all host runtimes.
 
 ### 3.2 Records, tagged shapes and unknown members
 
@@ -91,9 +98,15 @@ Every top-level document is a record whose first two members are `kind` (§9.6's
 `wireVersion` (the integer `1`).
 
 **Unknown members.** A reader MUST ignore a record member it does not know, and an emitter MUST NOT
-write one. A document carrying one is read leniently: it is not held to §3.1's byte rule, it reads as
-the document without the member, and re-encoding it drops the member. This is what makes adding a
-member under §8 additive.
+write one. A document carrying one is read leniently with respect to whole-document byte equality: it
+is not held to §3.1's byte-for-byte re-encoding comparison (since re-encoding drops the unknown
+member), it reads as the document without the member, and re-encoding it drops the member. This is
+what makes adding a member under §8 additive. Carrying an unknown member NEVER waives structural or
+ordering invariants: a reader MUST still unconditionally refuse duplicate object member names
+(§3.1 rule 10, `shape-invalid`), container nesting deeper than 64 (§3.1 rule 11, `shape-invalid`),
+known record members written out of declaration order (§3.1 rule 3, `not-canonical`), and map keys in
+`Distribution.buckets` or `ModelUncertainty.distributionSummary` written out of ascending ordinal
+order (§3.1 rule 4, `not-canonical`).
 
 ### 3.3 Decimal text
 
@@ -187,8 +200,8 @@ names its class; refusing it for another is not a pass.
 
 | Class | When |
 |---|---|
-| `not-canonical` | The bytes are not the canonical encoding of the document they read as (§3.1), or are not UTF-8. |
-| `shape-invalid` | Not JSON; a member missing or of the wrong type; an empty string where §3.5, §7.1 or §11 forbids one; an id, address or enumeration outside its form; a relabelled cross-type document (§11.6); an incomplete uncertainty interval or empty `distributionSummary` (§11.4). |
+| `not-canonical` | The bytes are not the canonical encoding of the document they read as (§3.1) — including out-of-order known record members or unsorted map keys, even when an unknown member is present (§3.2) — or are not UTF-8. |
+| `shape-invalid` | Not JSON; a duplicate JSON object member name (§3.1 rule 10); JSON container nesting deeper than 64 (§3.1 rule 11); a member missing or of the wrong type; an empty string where §3.5, §7.1 or §11 forbids one; an id, address or enumeration outside its form; a relabelled cross-type document (§11.6); an incomplete uncertainty interval or empty `distributionSummary` (§11.4). |
 | `kind-unknown` | A document or tagged-shape `kind` this version does not define, or a document whose `kind` does not match the kind a typed reader or containing document expects (§11.6). |
 | `version-unsupported` | `wireVersion` is an integer other than `1`, or a rendered value names a rendering rule this version does not define (§10.1). |
 | `decimal-invalid` | §3.3; also a negative roll-up tolerance, a negative `standardError`, or a `confidenceLevel` outside `(0, 1)` (§11.4). |
@@ -732,6 +745,17 @@ valid under revision 1.4 and reads and hashes identically, and `RefusalClass` (�
 new refusal code. **An older reader** (revision 1.3 or earlier) refuses a `modelled-fact` document with
 `kind-unknown` and never misreads it as an observed `Fact`.
 
+**What revision 1.5 changed, inside version 1** (`DECISIONS.md` D6). §3.1 states two explicit structural
+limits — no duplicate JSON object member names (rule 10) and a maximum container nesting depth of 64
+(rule 11, `MaxDepth = 64`), both refused as `shape-invalid` — and §3.2 clarifies that carrying an
+unknown extension member never waives duplicate-key refusal, nesting depth bounds, known-member
+declaration order (`not-canonical`), or map-key ordinal order (`not-canonical`). `fact-value.schema.json`
+and `modelled-fact.schema.json` add `additionalProperties` decimal validation for `buckets` and
+`distributionSummary`. This is additive under §8: `wireVersion` stays `1`, `RefusalClass` stays closed
+at 22 codes, and every document valid under revision 1.4 remains valid and reads and hashes identically;
+the tightening only refuses malformed inputs previously accepted by mistake when an unknown member was
+present.
+
 **The temporal extent moves down to Core.** Core has no period type today, so §5.4 and §3.4 specify
 one here. The first time a Compute phase needs a period (forecasting, sequences), the type moves to
 Core, and this specification then cites it as it cites Core's units, with the bytes of §3.4 and §4.3
@@ -1059,7 +1083,9 @@ Ordered by how often each is the thing that is wrong.
 4. Decimal text is the value: **never normalise it**, and hash it as carried (§3.3, §4.4).
 5. The identity rendering of an instant has **seven** fractional digits; the wire text has none when
    whole and no trailing zero otherwise (§3.4, §4.3).
-6. Record members in **declaration order**; map keys sorted; optionals present as `null` (§3.1).
+6. Record members in **declaration order**; map keys sorted; optionals present as `null`; no duplicate
+   object keys; container nesting depth at most 64 — all enforced even when an unknown extension member
+   is present (§3.1, §3.2).
 7. `supersedes` is the lineage head **at acceptance**, derived by the accepting host (§5.9, §6.3).
 8. A series' `locator` is **not** identity (§5.3).
 9. Disclosure labels are carried, never enforced by a reader (§5.8).

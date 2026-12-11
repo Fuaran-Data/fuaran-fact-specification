@@ -369,3 +369,48 @@ The corpus adds the `modelled-fact` family (35 vectors: 13 positive `hash` vecto
 21 `reject` vectors including cross-type and identity-mismatch refusals) and 9 relations (including two
 cross-type `ids: distinct` pairs against `identity/computed-scalar` and `identity/asserted-scalar`),
 moving from 161 to 196 vectors and from 14 to 23 relations.
+
+## D6 — Revision 1.5: unconditional duplicate-key refusal, canonical ordering alongside unknown members, map schema value validation, and normative nesting depth bound (Phase 71, 2026-12-11)
+
+In revision 1.4, both the resident reader (`wire-fixtures/fact.mjs`) and conforming host readers verified
+canonicality by re-encoding the parsed document and comparing the result byte-for-byte with the input
+only when no unknown extension member was present (`unknown.length === 0`). Because duplicate JSON keys,
+record member ordering, and map key ordering were caught solely by that final byte comparison, appending
+any unknown extension member (`"_ext":1`) silently disabled all three checks. Additionally,
+`fact-value.schema.json` (`buckets`) and `modelled-fact.schema.json` (`distributionSummary`) validated
+map key syntax via `propertyNames` without validating map values via `additionalProperties`, and the
+`MaxDepth = 64` JSON container nesting bound enforced by host readers was not yet stated normatively in
+`FACT_WIRE.md`.
+
+**(1) Duplicate object member names and container nesting depth > 64 are refused unconditionally at JSON
+parse (`shape-invalid`, §3.1 rules 10–11).** Every JSON object at every depth — records, maps, and
+unknown extension objects alike — MUST have unique member names, and JSON containers (`{...}` and
+`[...]`) MUST NOT nest deeper than 64 levels (`MaxDepth = 64`). Both conditions are structural parse
+failures under the existing `shape-invalid` class; `RefusalClass` (§3.6) stays closed at 22 codes.
+*Alternative.* Refusing duplicate keys as `not-canonical` only on known record members: leaves duplicate
+keys inside maps and unknown extension members silently resolved by last-key-wins, and conflates an
+ambiguous JSON object structure with a byte-encoding mismatch.
+
+**(2) Known-member declaration order and map-key ordinal order are enforced independently of unknown
+extension members (`not-canonical`, §3.2).** Ignoring unknown members for forward compatibility (§8)
+exempts a document only from whole-document byte equality (since re-encoding drops the unknown member).
+Every record's known members MUST still appear in their declared order (unknown members may appear
+beside them without disturbing the relative order of declared members), and every map's keys
+(`Distribution.buckets` and `ModelUncertainty.distributionSummary`) MUST still appear in strictly
+ascending UTF-16 ordinal order. The resident reader (`wire-fixtures/fact.mjs`) replaces `JSON.parse`
+with a strict RFC 8259 parser that enforces `MAX_DEPTH = 64`, rejects duplicate keys, creates
+prototype-free objects, records exact document-order keys (avoiding JavaScript's integer-index key
+reordering), and uses `Object.hasOwn` rather than the `in` operator.
+*Alternative.* Keeping `JSON.parse` and checking `Object.keys`: silently loses duplicate keys before
+validation and reorders numeric-looking map keys (`"10"`, `"2"`) into numeric order rather than
+document order.
+
+**(3) JSON Schemas validate map values via `additionalProperties` (`fact-value.schema.json`,
+`modelled-fact.schema.json`, `wire-fixtures/validate.mjs`).** Both `buckets` and `distributionSummary`
+declare `"additionalProperties": { "$ref": "common.schema.json#/$defs/decimal" }`, and
+`wire-fixtures/validate.mjs` adds `additionalProperties` to its audited `SUPPORTED` keyword subset,
+replaces `in` checks with `Object.hasOwn`, and pins negative schema checks in `--self-test`.
+
+**(4) Additive revision.** Revision 1.5 of version 1 (§8). `wireVersion` stays `1`, every document valid
+under revision 1.4 remains valid and reads and hashes identically, and the corpus adds 8 negative
+`reject` vectors (5 in `record`, 3 in `modelled-fact`), moving from 196 to 204 vectors with 23 relations.
