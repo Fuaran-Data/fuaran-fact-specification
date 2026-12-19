@@ -36,6 +36,16 @@ export const REJECT_CLASSES = [
   "rendering-mismatch",
 ];
 
+// ── §12.4 the closed semantic claim refusal vocabulary ───────────────────────────────────────
+export const CLAIM_REFUSAL_CODES = [
+  "E1",
+  "E2",
+  "E3",
+  "E6",
+  "E7",
+  "epistemicOverclaim",
+];
+
 export class Refusal extends Error {
   constructor(cls, message) {
     super(`${cls}: ${message}`);
@@ -43,8 +53,19 @@ export class Refusal extends Error {
     this.cls = cls;
   }
 }
+export class ClaimRefusal extends Error {
+  constructor(code, message) {
+    super(`${code}: ${message}`);
+    if (!CLAIM_REFUSAL_CODES.includes(code)) throw new Error(`internal: unknown claim refusal code '${code}'`);
+    this.cls = code;
+    this.code = code;
+  }
+}
 const refuse = (cls, message) => {
   throw new Refusal(cls, message);
+};
+const refuseClaim = (code, message) => {
+  throw new ClaimRefusal(code, message);
 };
 
 // ── §3.1 ordinal order: by UTF-16 code unit ──────────────────────────────────────────────────
@@ -1020,7 +1041,20 @@ function readStaleness(ctx, v, at) {
 }
 
 // ── top-level documents ──────────────────────────────────────────────────────────────────────
-export const DOCUMENT_KINDS = ["fact", "modelled-fact", "metricDefinition", "subjectDefinition", "metricRegistry", "subjectRegistry", "factHistory", "asOfView", "factStatus", "renderedValue"];
+export const DOCUMENT_KINDS = [
+  "fact",
+  "modelled-fact",
+  "metricDefinition",
+  "subjectDefinition",
+  "metricRegistry",
+  "subjectRegistry",
+  "factHistory",
+  "asOfView",
+  "factStatus",
+  "renderedValue",
+  "claimTree",
+  "claimCertificate",
+];
 
 function readDocumentAs(bytes, expectedKind) {
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) refuse("not-canonical", "a byte-order mark");
@@ -1109,6 +1143,14 @@ function readDocumentAs(bytes, expectedKind) {
       tree = renderedValueTree(value);
       break;
     }
+    case "claimTree":
+      value = readClaimTreeRecord(ctx, raw, "$");
+      tree = claimTreeValueTree(value);
+      break;
+    case "claimCertificate":
+      value = readClaimCertificateRecord(ctx, raw, "$");
+      tree = claimCertificateValueTree(value);
+      break;
   }
   if (ctx.nonCanonical !== null) refuse("not-canonical", ctx.nonCanonical);
   if (ctx.unknown.length === 0 && encode(tree) !== text)
@@ -1126,6 +1168,10 @@ export const readDocument = (bytes) => readDocumentAs(bytes, null);
 export const readFactDocument = (bytes) => readDocumentAs(bytes, "fact");
 /** Read a document that MUST be a `modelled-fact` (§11, §11.6). Refuses any other kind with `kind-unknown`. */
 export const readModelledFactDocument = (bytes) => readDocumentAs(bytes, "modelled-fact");
+/** Read a document that MUST be a `claimTree` (§12.3, §12.6). Refuses any other kind with `kind-unknown`. */
+export const readClaimTreeDocument = (bytes) => readDocumentAs(bytes, "claimTree");
+/** Read a document that MUST be a `claimCertificate` (§12.5, §12.6). Refuses any other kind with `kind-unknown`. */
+export const readClaimCertificateDocument = (bytes) => readDocumentAs(bytes, "claimCertificate");
 
 export const historyTree = (facts) => new Rec([["kind", "factHistory"], ["wireVersion", WIRE_VERSION], ["facts", facts.map(factValueTree)]]);
 export function statusTree(s) {
@@ -1373,4 +1419,766 @@ export const renderedValueTree = (r) =>
     ["metric", r.metric === null ? null : metricDefinitionTree(r.metric)],
     ["value", valueTree(r.value)],
     ["text", r.text],
+  ]);
+
+// ── §12 epistemic claims and claim certificates ──────────────────────────────────────────────
+export const CLAIM_CERTIFICATE_SCHEME = "claim-certificate-sha256-v1";
+export const EPISTEMIC_RUNGS = ["observation", "comparison", "association", "quasiExperimental", "causal"];
+export const CLAIM_VERB_CLASSES = [
+  "observed",
+  "compared",
+  "associated",
+  "attributedQuasiExperimental",
+  "caused",
+  "drove",
+  "lifted",
+];
+export const WINDOW_COMPLETENESS = ["complete", "partialWtd", "partialMtd", "partialQtd", "partialYtd"];
+export const ROLLUP_AXIS_LAWS = ["additive", "nonAdditive"];
+export const CLAIM_QUALIFIERS = ["partialWindow", "fxConverted", "weighted"];
+export const RENDERED_SIGNS = ["unsigned", "explicitPlus", "minus", "accountingParens"];
+export const COMPARISON_SCALES = ["absoluteDifference", "relativePercent", "percentagePoints", "basisPoints"];
+export const COMPARISON_DIRECTIONS = ["increase", "decrease", "unchanged"];
+export const AGGREGATION_AXES = ["acrossSubjects", "overTime"];
+export const AGGREGATION_OPERATORS = ["unweightedSum", "unweightedMean", "denominatorWeighted"];
+
+export const epistemicRungRank = (rung) => EPISTEMIC_RUNGS.indexOf(rung);
+export const effectiveSourceMethodRung = (rungOrNull) => (rungOrNull === null ? "observation" : rungOrNull);
+export function claimVerbRung(verbClass) {
+  switch (verbClass) {
+    case "observed":
+      return "observation";
+    case "compared":
+      return "comparison";
+    case "associated":
+      return "association";
+    case "attributedQuasiExperimental":
+      return "quasiExperimental";
+    case "caused":
+    case "drove":
+    case "lifted":
+      return "causal";
+  }
+}
+const minRung = (a, b) => (epistemicRungRank(a) <= epistemicRungRank(b) ? a : b);
+const maxRung = (a, b) => (epistemicRungRank(a) >= epistemicRungRank(b) ? a : b);
+
+// Exact rational arithmetic (BigInt numerator and positive BigInt denominator, reduced by gcd).
+function gcdBig(a, b) {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+function rat(num, den = 1n) {
+  if (den === 0n) throw new Error("internal: division by zero");
+  let n = num;
+  let d = den;
+  if (d < 0n) {
+    n = -n;
+    d = -d;
+  }
+  if (n === 0n) return { num: 0n, den: 1n };
+  const g = gcdBig(n, d);
+  return { num: n / g, den: d / g };
+}
+const ratOfDecimal = (text, at = "decimal") => {
+  const { coefficient, scale } = parseDecimal(text, at);
+  return rat(coefficient, 10n ** BigInt(scale));
+};
+const ratAdd = (a, b) => rat(a.num * b.den + b.num * a.den, a.den * b.den);
+const ratSub = (a, b) => rat(a.num * b.den - b.num * a.den, a.den * b.den);
+const ratMul = (a, b) => rat(a.num * b.num, a.den * b.den);
+const ratDiv = (a, b) => rat(a.num * b.den, a.den * b.num);
+const ratAbs = (a) => ({ num: a.num < 0n ? -a.num : a.num, den: a.den });
+const ratEq = (a, b) => a.num === b.num && a.den === b.den;
+const ratSign = (a) => (a.num < 0n ? -1 : a.num > 0n ? 1 : 0);
+
+// Exact Fuaran.Core.Unit dimension and scale algebra (§7.2, §12.4).
+const UNIT_ATOM_DEFS = new Map([
+  ["m", [1n, 1n, [1, 0, 0, 0, 0, 0, 0]]],
+  ["g", [1n, 1n, [0, 1, 0, 0, 0, 0, 0]]],
+  ["s", [1n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["A", [1n, 1n, [0, 0, 0, 1, 0, 0, 0]]],
+  ["K", [1n, 1n, [0, 0, 0, 0, 1, 0, 0]]],
+  ["mol", [1n, 1n, [0, 0, 0, 0, 0, 1, 0]]],
+  ["cd", [1n, 1n, [0, 0, 0, 0, 0, 0, 1]]],
+  ["rad", [1n, 1n, [0, 0, 0, 0, 0, 0, 0]]],
+  ["sr", [1n, 1n, [0, 0, 0, 0, 0, 0, 0]]],
+  ["Hz", [1n, 1n, [0, 0, -1, 0, 0, 0, 0]]],
+  ["N", [1000n, 1n, [1, 1, -2, 0, 0, 0, 0]]],
+  ["Pa", [1000n, 1n, [-1, 1, -2, 0, 0, 0, 0]]],
+  ["J", [1000n, 1n, [2, 1, -2, 0, 0, 0, 0]]],
+  ["W", [1000n, 1n, [2, 1, -3, 0, 0, 0, 0]]],
+  ["C", [1n, 1n, [0, 0, 1, 1, 0, 0, 0]]],
+  ["V", [1000n, 1n, [2, 1, -3, -1, 0, 0, 0]]],
+  ["F", [1n, 1000n, [-2, -1, 4, 2, 0, 0, 0]]],
+  ["Ohm", [1000n, 1n, [2, 1, -3, -2, 0, 0, 0]]],
+  ["S", [1n, 1000n, [-2, -1, 3, 2, 0, 0, 0]]],
+  ["Wb", [1000n, 1n, [2, 1, -2, -1, 0, 0, 0]]],
+  ["T", [1000n, 1n, [0, 1, -2, -1, 0, 0, 0]]],
+  ["H", [1000n, 1n, [2, 1, -2, -2, 0, 0, 0]]],
+  ["lm", [1n, 1n, [0, 0, 0, 0, 0, 0, 1]]],
+  ["lx", [1n, 1n, [-2, 0, 0, 0, 0, 0, 1]]],
+  ["Bq", [1n, 1n, [0, 0, -1, 0, 0, 0, 0]]],
+  ["Gy", [1n, 1n, [2, 0, -2, 0, 0, 0, 0]]],
+  ["Sv", [1n, 1n, [2, 0, -2, 0, 0, 0, 0]]],
+  ["kat", [1n, 1n, [0, 0, -1, 0, 0, 1, 0]]],
+  ["L", [1n, 1000n, [3, 0, 0, 0, 0, 0, 0]]],
+  ["t", [1000000n, 1n, [0, 1, 0, 0, 0, 0, 0]]],
+  ["bar", [100000000n, 1n, [-1, 1, -2, 0, 0, 0, 0]]],
+  ["min", [60n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["h", [3600n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["d", [86400n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["wk", [604800n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["a", [31557600n, 1n, [0, 0, 1, 0, 0, 0, 0]]],
+  ["%", [1n, 100n, [0, 0, 0, 0, 0, 0, 0]]],
+  ["[ppm]", [1n, 1000000n, [0, 0, 0, 0, 0, 0, 0]]],
+  ["[ppb]", [1n, 1000000000n, [0, 0, 0, 0, 0, 0, 0]]],
+  ["[in_i]", [127n, 5000n, [1, 0, 0, 0, 0, 0, 0]]],
+  ["[ft_i]", [381n, 1250n, [1, 0, 0, 0, 0, 0, 0]]],
+  ["[yd_i]", [1143n, 1250n, [1, 0, 0, 0, 0, 0, 0]]],
+  ["[mi_i]", [201168n, 125n, [1, 0, 0, 0, 0, 0, 0]]],
+  ["[lb_av]", [45359237n, 100000n, [0, 1, 0, 0, 0, 0, 0]]],
+  ["[oz_av]", [45359237n, 1600000n, [0, 1, 0, 0, 0, 0, 0]]],
+]);
+const UNIT_PREFIX_POWERS = new Map([
+  ["", 0], ["da", 1], ["Y", 24], ["Z", 21], ["E", 18], ["P", 15], ["T", 12],
+  ["G", 9], ["M", 6], ["k", 3], ["h", 2], ["d", -1], ["c", -2], ["m", -3],
+  ["u", -6], ["n", -9], ["p", -12], ["f", -15], ["a", -18], ["z", -21], ["y", -24],
+]);
+
+function unitSignatureAndScale(unitText) {
+  const factors = [...parseUnit(unitText)].filter(([, e]) => e !== 0);
+  const dims = new Map();
+  const addDim = (k, delta) => {
+    const next = (dims.get(k) ?? 0n) + delta;
+    if (next === 0n) dims.delete(k);
+    else dims.set(k, next);
+  };
+  let num = 1n;
+  let den = 1n;
+  let ten = 0n;
+  for (const [key, expNum] of factors) {
+    const [symbol, prefix] = key.split("|");
+    const e = BigInt(expNum);
+    ten += BigInt(UNIT_PREFIX_POWERS.get(prefix) ?? 0) * e;
+    if (isCurrencyAtom(symbol)) {
+      addDim(`cur:${symbol}`, e);
+    } else {
+      const [aNum, aDen, aDims] = UNIT_ATOM_DEFS.get(symbol);
+      for (let i = 0; i < 7; i++) if (aDims[i] !== 0) addDim(`base:${i}`, BigInt(aDims[i]) * e);
+      if (e > 0n) {
+        num *= aNum ** e;
+        den *= aDen ** e;
+      } else {
+        num *= aDen ** -e;
+        den *= aNum ** -e;
+      }
+    }
+  }
+  if (ten > 0n) num *= 10n ** ten;
+  else if (ten < 0n) den *= 10n ** -ten;
+  const sig = [...dims.entries()].sort(([a], [b]) => ordinal(a, b)).map(([k, v]) => `${k}=${v}`).join(";");
+  return { sig, scale: rat(num, den) };
+}
+
+export function unitCompatible(aText, bText) {
+  return unitSignatureAndScale(aText).sig === unitSignatureAndScale(bText).sig;
+}
+
+export function unitConversionFactor(sourceText, targetText) {
+  const s = unitSignatureAndScale(sourceText);
+  const t = unitSignatureAndScale(targetText);
+  if (s.sig !== t.sig) return null;
+  return ratDiv(s.scale, t.scale);
+}
+
+function readClosedEnum(v, at, allowed) {
+  const s = str(v, at);
+  if (!allowed.includes(s)) refuse("shape-invalid", `${at}: '${s}' is not one of ${allowed.join(", ")}`);
+  return s;
+}
+
+function readCanonicalUnit(v, at) {
+  const u = str(v, at);
+  const why = unitTextViolation(u);
+  if (why) refuse("unit-invalid", `${at}: ${why}`);
+  return u;
+}
+
+function readFactIdRef(v, at) {
+  const s = str(v, at);
+  if (!FACT_ID.test(s)) refuse("shape-invalid", `${at}: '${s}' is not 64 lower-case hex digits`);
+  return s;
+}
+
+function readTemporalWindow(ctx, v, at) {
+  obj(v, at);
+  members(ctx, v, at, ["period", "completeness"]);
+  return {
+    period: readPeriod(ctx, v.period, `${at}.period`),
+    completeness: readClosedEnum(v.completeness, `${at}.completeness`, WINDOW_COMPLETENESS),
+  };
+}
+const temporalWindowTree = (w) => new Rec([["period", periodTree(w.period)], ["completeness", w.completeness]]);
+
+function readRollUpAxisLaw(v, at) {
+  if (v === null) return null;
+  return readClosedEnum(v, at, ROLLUP_AXIS_LAWS);
+}
+
+function readClaimRollUpLaw(ctx, v, at) {
+  obj(v, at);
+  members(ctx, v, at, ["acrossSubjects", "overTime"]);
+  return {
+    acrossSubjects: readRollUpAxisLaw(v.acrossSubjects, `${at}.acrossSubjects`),
+    overTime: readRollUpAxisLaw(v.overTime, `${at}.overTime`),
+  };
+}
+const claimRollUpLawTree = (r) => new Rec([["acrossSubjects", r.acrossSubjects], ["overTime", r.overTime]]);
+
+function readClaimBinding(ctx, v, at) {
+  obj(v, at);
+  members(ctx, v, at, ["subject", "metric", "temporalWindow", "unit", "rollUpLaw", "epistemicRung"]);
+  return {
+    subject: readSubject(ctx, v.subject, `${at}.subject`),
+    metric: readMetricId(v.metric, `${at}.metric`),
+    temporalWindow: readTemporalWindow(ctx, v.temporalWindow, `${at}.temporalWindow`),
+    unit: readCanonicalUnit(v.unit, `${at}.unit`),
+    rollUpLaw: readClaimRollUpLaw(ctx, v.rollUpLaw, `${at}.rollUpLaw`),
+    epistemicRung: readClosedEnum(v.epistemicRung, `${at}.epistemicRung`, EPISTEMIC_RUNGS),
+  };
+}
+const claimBindingTree = (b) =>
+  new Rec([
+    ["subject", subjectTree(b.subject)],
+    ["metric", b.metric],
+    ["temporalWindow", temporalWindowTree(b.temporalWindow)],
+    ["unit", b.unit],
+    ["rollUpLaw", claimRollUpLawTree(b.rollUpLaw)],
+    ["epistemicRung", b.epistemicRung],
+  ]);
+
+function readClaimForm(ctx, v, at) {
+  const kind = kindOf(v, at, ["point", "comparison", "aggregation", "composite"]);
+  switch (kind) {
+    case "point": {
+      members(ctx, v, at, ["kind", "sourceFactId", "statedValue", "renderedSign"]);
+      const sourceFactId = readFactIdRef(v.sourceFactId, `${at}.sourceFactId`);
+      parseDecimal(v.statedValue, `${at}.statedValue`);
+      const renderedSign = readClosedEnum(v.renderedSign, `${at}.renderedSign`, RENDERED_SIGNS);
+      return { kind, sourceFactId, statedValue: v.statedValue, renderedSign };
+    }
+    case "comparison": {
+      members(ctx, v, at, [
+        "kind",
+        "focalFactId",
+        "baselineFactId",
+        "baselineSubject",
+        "baselineWindow",
+        "comparisonScale",
+        "direction",
+        "statedDelta",
+        "renderedSign",
+      ]);
+      const focalFactId = readFactIdRef(v.focalFactId, `${at}.focalFactId`);
+      const baselineFactId = readFactIdRef(v.baselineFactId, `${at}.baselineFactId`);
+      const baselineSubject = readSubject(ctx, v.baselineSubject, `${at}.baselineSubject`);
+      const baselineWindow = readTemporalWindow(ctx, v.baselineWindow, `${at}.baselineWindow`);
+      const comparisonScale = readClosedEnum(v.comparisonScale, `${at}.comparisonScale`, COMPARISON_SCALES);
+      const direction = readClosedEnum(v.direction, `${at}.direction`, COMPARISON_DIRECTIONS);
+      parseDecimal(v.statedDelta, `${at}.statedDelta`);
+      const renderedSign = readClosedEnum(v.renderedSign, `${at}.renderedSign`, RENDERED_SIGNS);
+      return {
+        kind,
+        focalFactId,
+        baselineFactId,
+        baselineSubject,
+        baselineWindow,
+        comparisonScale,
+        direction,
+        statedDelta: v.statedDelta,
+        renderedSign,
+      };
+    }
+    case "aggregation": {
+      members(ctx, v, at, ["kind", "axis", "operator", "operandFactIds", "weights", "statedValue", "renderedSign"]);
+      const axis = readClosedEnum(v.axis, `${at}.axis`, AGGREGATION_AXES);
+      const operator = readClosedEnum(v.operator, `${at}.operator`, AGGREGATION_OPERATORS);
+      const operandFactIds = arr(v.operandFactIds, `${at}.operandFactIds`).map((x, i) =>
+        readFactIdRef(x, `${at}.operandFactIds[${i}]`),
+      );
+      if (operandFactIds.length === 0) refuse("shape-invalid", `${at}.operandFactIds: must contain at least one fact id`);
+      let weights = null;
+      if (operator === "denominatorWeighted") {
+        if (v.weights === null) refuse("shape-invalid", `${at}.weights: denominatorWeighted requires weights`);
+        weights = arr(v.weights, `${at}.weights`).map((w, i) => {
+          const parsed = parseDecimal(w, `${at}.weights[${i}]`);
+          if (parsed.coefficient <= 0n) refuse("decimal-invalid", `${at}.weights[${i}]: weights must be strictly positive`);
+          return w;
+        });
+        if (weights.length !== operandFactIds.length)
+          refuse("shape-invalid", `${at}.weights: length ${weights.length} does not match operandFactIds length ${operandFactIds.length}`);
+      } else if (v.weights !== null) {
+        refuse("shape-invalid", `${at}.weights: '${operator}' carries null weights`);
+      }
+      parseDecimal(v.statedValue, `${at}.statedValue`);
+      const renderedSign = readClosedEnum(v.renderedSign, `${at}.renderedSign`, RENDERED_SIGNS);
+      return { kind, axis, operator, operandFactIds, weights, statedValue: v.statedValue, renderedSign };
+    }
+    case "composite": {
+      members(ctx, v, at, ["kind", "children"]);
+      const children = arr(v.children, `${at}.children`).map((c, i) => readClaimNode(ctx, c, `${at}.children[${i}]`));
+      if (children.length === 0) refuse("shape-invalid", `${at}.children: composite node requires at least one child`);
+      return { kind, children };
+    }
+  }
+}
+
+function claimFormTree(f) {
+  switch (f.kind) {
+    case "point":
+      return new Rec([
+        ["kind", "point"],
+        ["sourceFactId", f.sourceFactId],
+        ["statedValue", f.statedValue],
+        ["renderedSign", f.renderedSign],
+      ]);
+    case "comparison":
+      return new Rec([
+        ["kind", "comparison"],
+        ["focalFactId", f.focalFactId],
+        ["baselineFactId", f.baselineFactId],
+        ["baselineSubject", subjectTree(f.baselineSubject)],
+        ["baselineWindow", temporalWindowTree(f.baselineWindow)],
+        ["comparisonScale", f.comparisonScale],
+        ["direction", f.direction],
+        ["statedDelta", f.statedDelta],
+        ["renderedSign", f.renderedSign],
+      ]);
+    case "aggregation":
+      return new Rec([
+        ["kind", "aggregation"],
+        ["axis", f.axis],
+        ["operator", f.operator],
+        ["operandFactIds", f.operandFactIds],
+        ["weights", f.weights],
+        ["statedValue", f.statedValue],
+        ["renderedSign", f.renderedSign],
+      ]);
+    case "composite":
+      return new Rec([["kind", "composite"], ["children", f.children.map(claimNodeTree)]]);
+  }
+}
+
+function readClaimNode(ctx, v, at) {
+  obj(v, at);
+  members(ctx, v, at, ["binding", "verbClass", "qualifiers", "form"]);
+  const binding = readClaimBinding(ctx, v.binding, `${at}.binding`);
+  const verbClass = readClosedEnum(v.verbClass, `${at}.verbClass`, CLAIM_VERB_CLASSES);
+  const qualifiers = arr(v.qualifiers, `${at}.qualifiers`).map((q, i) =>
+    readClosedEnum(q, `${at}.qualifiers[${i}]`, CLAIM_QUALIFIERS),
+  );
+  for (let i = 1; i < qualifiers.length; i++)
+    if (ordinal(qualifiers[i - 1], qualifiers[i]) >= 0)
+      refuse("registry-unordered", `${at}.qualifiers: '${qualifiers[i - 1]}' then '${qualifiers[i]}' — qualifiers are unique and ascend ordinally`);
+  const form = readClaimForm(ctx, v.form, `${at}.form`);
+  return { binding, verbClass, qualifiers, form };
+}
+const claimNodeTree = (n) =>
+  new Rec([
+    ["binding", claimBindingTree(n.binding)],
+    ["verbClass", n.verbClass],
+    ["qualifiers", n.qualifiers],
+    ["form", claimFormTree(n.form)],
+  ]);
+
+function readClaimTreeRecord(ctx, v, at) {
+  obj(v, at);
+  head(ctx, v, at, "claimTree");
+  members(ctx, v, at, ["kind", "wireVersion", "claimId", "root"]);
+  return {
+    claimId: readDefinitionId(v.claimId, `${at}.claimId`),
+    root: readClaimNode(ctx, v.root, `${at}.root`),
+  };
+}
+export const claimTreeValueTree = (c) =>
+  new Rec([["kind", "claimTree"], ["wireVersion", WIRE_VERSION], ["claimId", c.claimId], ["root", claimNodeTree(c.root)]]);
+
+function readClaimSource(ctx, v, at) {
+  obj(v, at);
+  members(ctx, v, at, [
+    "factId",
+    "subject",
+    "metric",
+    "temporalWindow",
+    "unit",
+    "rollUpLaw",
+    "value",
+    "methodId",
+    "sourceMethodRung",
+  ]);
+  const factId = readFactIdRef(v.factId, `${at}.factId`);
+  const subject = readSubject(ctx, v.subject, `${at}.subject`);
+  const metric = readMetricId(v.metric, `${at}.metric`);
+  const temporalWindow = readTemporalWindow(ctx, v.temporalWindow, `${at}.temporalWindow`);
+  const unit = readCanonicalUnit(v.unit, `${at}.unit`);
+  const rollUpLaw = readClaimRollUpLaw(ctx, v.rollUpLaw, `${at}.rollUpLaw`);
+  parseDecimal(v.value, `${at}.value`);
+  const methodId = readModelToken(v.methodId, `${at}.methodId`);
+  const sourceMethodRung =
+    v.sourceMethodRung === null ? null : readClosedEnum(v.sourceMethodRung, `${at}.sourceMethodRung`, EPISTEMIC_RUNGS);
+  return { factId, subject, metric, temporalWindow, unit, rollUpLaw, value: v.value, methodId, sourceMethodRung };
+}
+export const claimSourceTree = (s) =>
+  new Rec([
+    ["factId", s.factId],
+    ["subject", subjectTree(s.subject)],
+    ["metric", s.metric],
+    ["temporalWindow", temporalWindowTree(s.temporalWindow)],
+    ["unit", s.unit],
+    ["rollUpLaw", claimRollUpLawTree(s.rollUpLaw)],
+    ["value", s.value],
+    ["methodId", s.methodId],
+    ["sourceMethodRung", s.sourceMethodRung],
+  ]);
+
+const sameSubject = (a, b) => a.hierarchy === b.hierarchy && a.path.length === b.path.length && a.path.every((p, i) => p === b.path[i]);
+const samePeriod = (a, b) => a.from.ticks === b.from.ticks && a.to.ticks === b.to.ticks;
+const isPartialCompleteness = (c) => c !== "complete";
+
+function renderedSignConsistent(renderedSign, statedRat) {
+  const s = ratSign(statedRat);
+  switch (renderedSign) {
+    case "accountingParens":
+    case "minus":
+      return s < 0;
+    case "explicitPlus":
+      return s > 0;
+    case "unsigned":
+      return s >= 0;
+  }
+}
+
+function checkSignAndMagnitude(renderedSign, statedRat, trueRat, at) {
+  if (!renderedSignConsistent(renderedSign, statedRat))
+    refuseClaim("E2", `${at}: renderedSign '${renderedSign}' contradicts numeric sign of stated figure`);
+  const stSign = ratSign(statedRat);
+  const trSign = ratSign(trueRat);
+  if ((trSign < 0 && stSign >= 0) || (trSign > 0 && stSign <= 0))
+    refuseClaim("E2", `${at}: stated sign inverts ground-truth sign`);
+  if (!ratEq(statedRat, trueRat))
+    refuseClaim("E3", `${at}: stated magnitude differs from unit-converted ground-truth quantity`);
+}
+
+function checkRollUpConsistency(bindingLaw, citedSources, at) {
+  for (const s of citedSources) {
+    if (bindingLaw.acrossSubjects === "additive" && s.rollUpLaw.acrossSubjects !== "additive")
+      refuseClaim("E6", `${at}: binding claims additive subject roll-up over non-additive or undeclared source ${s.factId}`);
+    if (bindingLaw.overTime === "additive" && s.rollUpLaw.overTime !== "additive")
+      refuseClaim("E6", `${at}: binding claims additive temporal roll-up over non-additive or undeclared source ${s.factId}`);
+  }
+}
+
+function checkEpistemicMonotonicity(node, citedSources, at) {
+  const reqRung = claimVerbRung(node.verbClass);
+  if (epistemicRungRank(reqRung) > epistemicRungRank(node.binding.epistemicRung))
+    refuseClaim("epistemicOverclaim", `${at}: verbClass '${node.verbClass}' requires rung '${reqRung}', above declared '${node.binding.epistemicRung}'`);
+  let minSrc = "causal";
+  if (citedSources.length === 0) minSrc = "observation";
+  else for (const s of citedSources) minSrc = minRung(minSrc, effectiveSourceMethodRung(s.sourceMethodRung));
+  const effClaim = maxRung(reqRung, node.binding.epistemicRung);
+  if (epistemicRungRank(effClaim) > epistemicRungRank(minSrc))
+    refuseClaim("epistemicOverclaim", `${at}: claim rung '${effClaim}' exceeds min source method rung '${minSrc}'`);
+  return { minSrc, effClaim };
+}
+
+/** §12.4 semantic claim verification. Returns { minSourceMethodRung, maxClaimRung } or throws ClaimRefusal. */
+export function verifyClaimTree(claimTree, sources) {
+  const byId = new Map();
+  for (const s of sources) byId.set(s.factId, s);
+  const citedIds = new Set();
+
+  const resolveSource = (id, at) => {
+    const s = byId.get(id);
+    if (!s) refuseClaim("E1", `${at}: source fact '${id}' is not in sources`);
+    citedIds.add(id);
+    return s;
+  };
+
+  function verifyNode(node, at) {
+    const { binding, form } = node;
+    let citedSources = [];
+    let subtreeMaxClaim = maxRung(claimVerbRung(node.verbClass), binding.epistemicRung);
+
+    switch (form.kind) {
+      case "point": {
+        const src = resolveSource(form.sourceFactId, `${at}.form.sourceFactId`);
+        citedSources = [src];
+        // Stage 1: E1
+        if (!sameSubject(src.subject, binding.subject))
+          refuseClaim("E1", `${at}: subject does not match source ${src.factId}`);
+        if (src.metric !== binding.metric)
+          refuseClaim("E1", `${at}: metric '${binding.metric}' does not match source '${src.metric}'`);
+        if (!samePeriod(src.temporalWindow.period, binding.temporalWindow.period))
+          refuseClaim("E1", `${at}: temporalWindow.period does not match source ${src.factId}`);
+        // Stage 2: E7
+        if (src.temporalWindow.completeness !== binding.temporalWindow.completeness)
+          refuseClaim("E7", `${at}: window completeness '${binding.temporalWindow.completeness}' mismatches source '${src.temporalWindow.completeness}'`);
+        // Stage 3: E6
+        checkRollUpConsistency(binding.rollUpLaw, citedSources, at);
+        // Stage 4: E3 / E2
+        const conv = unitConversionFactor(src.unit, binding.unit);
+        if (!conv) refuseClaim("E3", `${at}: source unit '${src.unit}' is incompatible with claim unit '${binding.unit}'`);
+        const trueRat = ratMul(ratOfDecimal(src.value), conv);
+        const statedRat = ratOfDecimal(form.statedValue);
+        checkSignAndMagnitude(form.renderedSign, statedRat, trueRat, at);
+        break;
+      }
+      case "comparison": {
+        const focal = resolveSource(form.focalFactId, `${at}.form.focalFactId`);
+        const base = resolveSource(form.baselineFactId, `${at}.form.baselineFactId`);
+        citedSources = [focal, base];
+        // Stage 1: E1
+        if (!sameSubject(focal.subject, binding.subject) || focal.metric !== binding.metric || !samePeriod(focal.temporalWindow.period, binding.temporalWindow.period))
+          refuseClaim("E1", `${at}: focal source ${focal.factId} does not match claim focal binding`);
+        if (!sameSubject(base.subject, form.baselineSubject) || base.metric !== binding.metric || !samePeriod(base.temporalWindow.period, form.baselineWindow.period))
+          refuseClaim("E1", `${at}: baseline source ${base.factId} does not match claim baseline binding`);
+        // Stage 2: E7
+        if (focal.temporalWindow.completeness !== binding.temporalWindow.completeness || base.temporalWindow.completeness !== form.baselineWindow.completeness)
+          refuseClaim("E7", `${at}: window completeness disagrees with cited focal/baseline source`);
+        if (
+          (isPartialCompleteness(binding.temporalWindow.completeness) || isPartialCompleteness(form.baselineWindow.completeness)) &&
+          !node.qualifiers.includes("partialWindow")
+        )
+          refuseClaim("E7", `${at}: partial window comparison requires 'partialWindow' qualifier`);
+        // Stage 3: E6
+        checkRollUpConsistency(binding.rollUpLaw, citedSources, at);
+        // Stage 4a: E3 unit & comparisonScale admissibility
+        if (!unitCompatible(focal.unit, base.unit))
+          refuseClaim("E3", `${at}: focal unit '${focal.unit}' and baseline unit '${base.unit}' are incompatible`);
+        let trueDelta;
+        const focalRat = ratOfDecimal(focal.value);
+        const baseRat = ratOfDecimal(base.value);
+        if (form.comparisonScale === "absoluteDifference") {
+          if (focal.unit === "%" || base.unit === "%")
+            refuseClaim("E3", `${at}: comparisons over '%' metrics must declare percentagePoints, basisPoints, or relativePercent`);
+          const fConv = unitConversionFactor(focal.unit, binding.unit);
+          const bConv = unitConversionFactor(base.unit, binding.unit);
+          if (!fConv || !bConv)
+            refuseClaim("E3", `${at}: claim unit '${binding.unit}' is incompatible with source unit '${focal.unit}'`);
+          trueDelta = ratSub(ratMul(focalRat, fConv), ratMul(baseRat, bConv));
+        } else if (form.comparisonScale === "relativePercent") {
+          if (binding.unit !== "%")
+            refuseClaim("E3", `${at}: relativePercent requires binding.unit '%' (got '${binding.unit}')`);
+          const bToFocal = unitConversionFactor(base.unit, focal.unit);
+          const bInFocal = ratMul(baseRat, bToFocal);
+          if (ratSign(bInFocal) === 0)
+            refuseClaim("E3", `${at}: relativePercent over a zero baseline is undefined`);
+          trueDelta = ratDiv(ratMul(ratSub(focalRat, bInFocal), rat(100n, 1n)), ratAbs(bInFocal));
+        } else if (form.comparisonScale === "percentagePoints" || form.comparisonScale === "basisPoints") {
+          const fToOne = unitConversionFactor(focal.unit, "1");
+          const bToOne = unitConversionFactor(base.unit, "1");
+          const bindToOne = unitConversionFactor(binding.unit, "1");
+          if (!fToOne || !bToOne || !bindToOne)
+            refuseClaim("E3", `${at}: '${form.comparisonScale}' requires dimensionless ratio/percent units`);
+          const diffOne = ratSub(ratMul(focalRat, fToOne), ratMul(baseRat, bToOne));
+          const mult = form.comparisonScale === "percentagePoints" ? rat(100n, 1n) : rat(10000n, 1n);
+          trueDelta = ratMul(diffOne, mult);
+        }
+        // Stage 4b: E2 chronological order, renderedSign, direction & sign
+        if (sameSubject(form.baselineSubject, binding.subject) && !samePeriod(form.baselineWindow.period, binding.temporalWindow.period)) {
+          if (
+            !(
+              form.baselineWindow.period.from.ticks < binding.temporalWindow.period.from.ticks &&
+              form.baselineWindow.period.to.ticks <= binding.temporalWindow.period.to.ticks
+            )
+          )
+            refuseClaim("E2", `${at}: chronological direction reversal — focal period does not follow baseline period`);
+        }
+        const statedDelta = ratOfDecimal(form.statedDelta);
+        if (!renderedSignConsistent(form.renderedSign, statedDelta))
+          refuseClaim("E2", `${at}: renderedSign '${form.renderedSign}' contradicts numeric sign of statedDelta`);
+        const trSign = ratSign(trueDelta);
+        const stSign = ratSign(statedDelta);
+        if (
+          (trSign > 0 && (form.direction !== "increase" || stSign <= 0)) ||
+          (trSign < 0 && (form.direction !== "decrease" || stSign >= 0)) ||
+          (trSign === 0 && (form.direction !== "unchanged" || stSign !== 0))
+        )
+          refuseClaim("E2", `${at}: direction '${form.direction}' or statedDelta sign disagrees with focal - baseline`);
+        // Stage 4c: E3 magnitude
+        if (!ratEq(statedDelta, trueDelta))
+          refuseClaim("E3", `${at}: statedDelta '${form.statedDelta}' differs in magnitude from '${trueDelta.num}/${trueDelta.den}'`);
+        break;
+      }
+      case "aggregation": {
+        const operands = form.operandFactIds.map((id, i) => resolveSource(id, `${at}.form.operandFactIds[${i}]`));
+        citedSources = operands;
+        // Stage 1: E1
+        for (const op of operands) {
+          if (op.metric !== binding.metric)
+            refuseClaim("E1", `${at}: operand ${op.factId} metric '${op.metric}' mismatches '${binding.metric}'`);
+          if (form.axis === "acrossSubjects") {
+            if (!samePeriod(op.temporalWindow.period, binding.temporalWindow.period))
+              refuseClaim("E1", `${at}: operand ${op.factId} period mismatches acrossSubjects binding period`);
+          } else {
+            if (!sameSubject(op.subject, binding.subject))
+              refuseClaim("E1", `${at}: operand ${op.factId} subject mismatches overTime binding subject`);
+            if (
+              op.temporalWindow.period.from.ticks < binding.temporalWindow.period.from.ticks ||
+              op.temporalWindow.period.to.ticks > binding.temporalWindow.period.to.ticks
+            )
+              refuseClaim("E1", `${at}: operand ${op.factId} period lies outside overTime binding period`);
+          }
+        }
+        // Stage 2: E7
+        for (const op of operands) {
+          if (form.axis === "acrossSubjects" && op.temporalWindow.completeness !== binding.temporalWindow.completeness)
+            refuseClaim("E7", `${at}: operand ${op.factId} completeness mismatches acrossSubjects binding completeness`);
+          if (isPartialCompleteness(op.temporalWindow.completeness) && !isPartialCompleteness(binding.temporalWindow.completeness))
+            refuseClaim("E7", `${at}: partial operand ${op.factId} cannot roll up into a 'complete' window`);
+        }
+        // Stage 3: E6
+        checkRollUpConsistency(binding.rollUpLaw, citedSources, at);
+        const axisLaw = form.axis === "acrossSubjects" ? binding.rollUpLaw.acrossSubjects : binding.rollUpLaw.overTime;
+        const allSourcesAdditive = operands.every(
+          (op) => (form.axis === "acrossSubjects" ? op.rollUpLaw.acrossSubjects : op.rollUpLaw.overTime) === "additive",
+        );
+        if ((form.operator === "unweightedSum" || form.operator === "unweightedMean") && (axisLaw !== "additive" || !allSourcesAdditive))
+          refuseClaim("E6", `${at}: '${form.operator}' is inadmissible across non-additive or undeclared '${form.axis}' roll-up`);
+        // Stage 4: E3 / E2
+        const converted = operands.map((op) => {
+          const conv = unitConversionFactor(op.unit, binding.unit);
+          if (!conv) refuseClaim("E3", `${at}: operand ${op.factId} unit '${op.unit}' is incompatible with '${binding.unit}'`);
+          return ratMul(ratOfDecimal(op.value), conv);
+        });
+        let trueVal;
+        if (form.operator === "unweightedSum") {
+          trueVal = converted.reduce((acc, x) => ratAdd(acc, x), rat(0n, 1n));
+        } else if (form.operator === "unweightedMean") {
+          const sum = converted.reduce((acc, x) => ratAdd(acc, x), rat(0n, 1n));
+          trueVal = ratDiv(sum, rat(BigInt(converted.length), 1n));
+        } else {
+          const ws = form.weights.map((w) => ratOfDecimal(w));
+          let numSum = rat(0n, 1n);
+          let denSum = rat(0n, 1n);
+          for (let i = 0; i < converted.length; i++) {
+            numSum = ratAdd(numSum, ratMul(ws[i], converted[i]));
+            denSum = ratAdd(denSum, ws[i]);
+          }
+          trueVal = ratDiv(numSum, denSum);
+        }
+        const statedRat = ratOfDecimal(form.statedValue);
+        checkSignAndMagnitude(form.renderedSign, statedRat, trueVal, at);
+        break;
+      }
+      case "composite": {
+        for (let i = 0; i < form.children.length; i++) {
+          const childRes = verifyNode(form.children[i], `${at}.form.children[${i}]`);
+          citedSources.push(...childRes.citedSources);
+          subtreeMaxClaim = maxRung(subtreeMaxClaim, childRes.subtreeMaxClaim);
+        }
+        for (const c of form.children) {
+          if (
+            samePeriod(c.binding.temporalWindow.period, binding.temporalWindow.period) &&
+            isPartialCompleteness(c.binding.temporalWindow.completeness) &&
+            !isPartialCompleteness(binding.temporalWindow.completeness)
+          )
+            refuseClaim("E7", `${at}: composite binding erases child partial window completeness`);
+        }
+        checkRollUpConsistency(binding.rollUpLaw, citedSources, at);
+        break;
+      }
+    }
+
+    const { effClaim } = checkEpistemicMonotonicity(node, citedSources, at);
+    subtreeMaxClaim = maxRung(subtreeMaxClaim, effClaim);
+    return { citedSources, subtreeMaxClaim };
+  }
+
+  const rootRes = verifyNode(claimTree.root, "$.claim.root");
+  for (const s of sources) {
+    if (!citedIds.has(s.factId))
+      refuseClaim("E1", `$.sources: source '${s.factId}' is not cited by claim '${claimTree.claimId}'`);
+  }
+  let minSourceMethodRung = "causal";
+  for (const s of sources) minSourceMethodRung = minRung(minSourceMethodRung, effectiveSourceMethodRung(s.sourceMethodRung));
+  return { minSourceMethodRung, maxClaimRung: rootRes.subtreeMaxClaim };
+}
+
+export function claimCertificateFields(cert) {
+  const claimJson = encode(claimTreeValueTree(cert.claim));
+  const sourcesJson = encode(cert.sources.map(claimSourceTree));
+  return [
+    CLAIM_CERTIFICATE_SCHEME,
+    claimJson,
+    sourcesJson,
+    cert.minSourceMethodRung,
+    cert.maxClaimRung,
+  ];
+}
+export const claimCertificateId = (cert) => "sha256:" + sha256Hex(frameText(claimCertificateFields(cert)));
+
+function readClaimCertificateRecord(ctx, v, at) {
+  obj(v, at);
+  head(ctx, v, at, "claimCertificate");
+  members(ctx, v, at, [
+    "kind",
+    "wireVersion",
+    "scheme",
+    "certificateId",
+    "claim",
+    "sources",
+    "minSourceMethodRung",
+    "maxClaimRung",
+  ]);
+  const scheme = str(v.scheme, `${at}.scheme`);
+  if (scheme !== CLAIM_CERTIFICATE_SCHEME)
+    refuse("shape-invalid", `${at}.scheme: '${scheme}' is not '${CLAIM_CERTIFICATE_SCHEME}'`);
+  const certificateId = readContentAddress(v.certificateId, `${at}.certificateId`);
+  const claim = readClaimTreeRecord(ctx, v.claim, `${at}.claim`);
+  const sources = arr(v.sources, `${at}.sources`).map((s, i) => readClaimSource(ctx, s, `${at}.sources[${i}]`));
+  if (sources.length === 0) refuse("shape-invalid", `${at}.sources: must contain at least one source`);
+  for (let i = 1; i < sources.length; i++)
+    if (ordinal(sources[i - 1].factId, sources[i].factId) >= 0)
+      refuse("registry-unordered", `${at}.sources: '${sources[i - 1].factId}' then '${sources[i].factId}' — source factIds are unique and ascend ordinally`);
+  const minSourceMethodRung = readClosedEnum(v.minSourceMethodRung, `${at}.minSourceMethodRung`, EPISTEMIC_RUNGS);
+  const maxClaimRung = readClosedEnum(v.maxClaimRung, `${at}.maxClaimRung`, EPISTEMIC_RUNGS);
+
+  const derived = verifyClaimTree(claim, sources);
+  if (minSourceMethodRung !== derived.minSourceMethodRung)
+    refuse("shape-invalid", `${at}.minSourceMethodRung: states '${minSourceMethodRung}', sources give '${derived.minSourceMethodRung}'`);
+  if (maxClaimRung !== derived.maxClaimRung)
+    refuse("shape-invalid", `${at}.maxClaimRung: states '${maxClaimRung}', claim gives '${derived.maxClaimRung}'`);
+
+  const cert = {
+    scheme,
+    certificateId,
+    claim,
+    sources,
+    minSourceMethodRung,
+    maxClaimRung,
+  };
+  const computed = claimCertificateId(cert);
+  if (computed !== certificateId)
+    refuse("fact-id-mismatch", `${at}.certificateId: states ${certificateId}, the frame gives ${computed}`);
+  return cert;
+}
+
+export const claimCertificateValueTree = (c) =>
+  new Rec([
+    ["kind", "claimCertificate"],
+    ["wireVersion", WIRE_VERSION],
+    ["scheme", c.scheme],
+    ["certificateId", c.certificateId],
+    ["claim", claimTreeValueTree(c.claim)],
+    ["sources", c.sources.map(claimSourceTree)],
+    ["minSourceMethodRung", c.minSourceMethodRung],
+    ["maxClaimRung", c.maxClaimRung],
   ]);

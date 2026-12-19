@@ -12,7 +12,8 @@
     "history",
     "view",
     "status",
-    "modelled-fact"
+    "modelled-fact",
+    "claims"
   ],
   "reservedFamilies": [],
   "laws": {
@@ -38,7 +39,8 @@
     "modelled-fact": "the modelled-fact id (§11.5): lower-case hex SHA-256 over the modelled-fact identity frame, recomputed from the document's own members",
     "lineage": "the lineage digest (§6.1): lower-case hex SHA-256 over the UTF-8 bytes of the lineage key, recomputed from the document's own members; the vector's lineageKey is the key itself",
     "definition": "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
-    "registry": "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes"
+    "registry": "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
+    "claims": "the claim certificate id (§12.5): sha256: + lower-case hex SHA-256 over the claim-certificate-sha256-v1 frame, recomputed from the document's own members"
   },
   "schemas": {
     "fact": "../schemas/v1/fact.schema.json",
@@ -50,7 +52,9 @@
     "factHistory": "../schemas/v1/fact-history.schema.json",
     "asOfView": "../schemas/v1/as-of-view.schema.json",
     "factStatus": "../schemas/v1/fact-status.schema.json",
-    "renderedValue": "../schemas/v1/rendered-value.schema.json"
+    "renderedValue": "../schemas/v1/rendered-value.schema.json",
+    "claimTree": "../schemas/v1/claim-tree.schema.json",
+    "claimCertificate": "../schemas/v1/claim-certificate.schema.json"
   },
   "rejectClasses": [
     "not-canonical",
@@ -75,6 +79,14 @@
     "view-mismatch",
     "status-mismatch",
     "rendering-mismatch"
+  ],
+  "claimRefusalCodes": [
+    "E1",
+    "E2",
+    "E3",
+    "E6",
+    "E7",
+    "epistemicOverclaim"
   ],
   "relations": [
     {
@@ -2035,6 +2047,261 @@
       "kind": "reject",
       "file": "modelled-fact/reject-uncertainty-summary-order-with-unknown-member.json",
       "sha256": "4ad8b014f048a41988222d8930f31cf59caa3d20e8818dc17d5efec1730a9d47",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "claims/tree-point-observation",
+      "family": "claims",
+      "kind": "round-trip",
+      "file": "claims/tree-point-observation.json",
+      "sha256": "64f90839c541296a4d78903ffb11fa83055e558c08729d79abc4e7dd4cb930d5"
+    },
+    {
+      "id": "claims/tree-composite-multi-rung",
+      "family": "claims",
+      "kind": "round-trip",
+      "file": "claims/tree-composite-multi-rung.json",
+      "sha256": "d698c8edbe9a655e6e8b1b56a370432f363cfbb39e5a9f8f0d553638df9bf3d9"
+    },
+    {
+      "id": "claims/cert-point-observation",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-point-observation.json",
+      "sha256": "5c077affc1972e4416d5e0f9b369657481b63fdb806d7bfb3edf2d4019c7800b",
+      "digest": "sha256:1bb0d9f0199ab674a24f0b3cfce1a4edddf3d990fc1dbba24c1d09a9c156a8b0"
+    },
+    {
+      "id": "claims/cert-point-accounting-parens",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-point-accounting-parens.json",
+      "sha256": "041c30df6053cc95ae3d83f07c952699e766c4fca588915cc14867570961d83c",
+      "digest": "sha256:da880a61e4677884f11eeea3e74710c71d26531e00b2a8dec71113df2fb9d073"
+    },
+    {
+      "id": "claims/cert-comparison-relative-percent",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-comparison-relative-percent.json",
+      "sha256": "02004c7ca5bbaa1095c0ff064b71702a406be88fa3b576c1aee48b47b7cb3ce5",
+      "digest": "sha256:4e853361914b6da9751ef2c9ff9159c94c9069c1ba88785e24a067f52d79abaa"
+    },
+    {
+      "id": "claims/cert-comparison-percentage-points",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-comparison-percentage-points.json",
+      "sha256": "bca28c964b5f9761bf6f1bb624ea25b224b4bcb254e188b713095a3fa3944b0d",
+      "digest": "sha256:6bab21f48efb44996a0906edbe60aa312201d4d133f6de19c3b25b612d155545"
+    },
+    {
+      "id": "claims/cert-comparison-basis-points",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-comparison-basis-points.json",
+      "sha256": "bbcf9862afbb5d35ca6e2a04bf36d174853288e28c547f80103e13a2b1b1fb3e",
+      "digest": "sha256:6fd5832804283f96333cddbb6d45b47ddb3ad8f7f2af7e93cbf33be829e0ccd4"
+    },
+    {
+      "id": "claims/cert-comparison-partial-mtd-qualified",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-comparison-partial-mtd-qualified.json",
+      "sha256": "208e44ae133f3287f9e095a8c26429b9e4e292e414cc9531e0e56d5e54123de6",
+      "digest": "sha256:0129ea950c194be0382352a4b53c93f817b448d5d01215e965236e7a28fdb926"
+    },
+    {
+      "id": "claims/cert-aggregation-additive-sum",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-aggregation-additive-sum.json",
+      "sha256": "c6f07642a1dc80e28850fc052c0b375462d67713539888d0647a7d1a3d07b4b9",
+      "digest": "sha256:e7500533f3c387e987bde0c0060f33862513637e7b7e95f41645134d992d519f"
+    },
+    {
+      "id": "claims/cert-aggregation-non-additive-weighted",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-aggregation-non-additive-weighted.json",
+      "sha256": "b6e3310028129b0f1856efe50029e7465f88bde89256a964baf780859221adc0",
+      "digest": "sha256:5f2cb49cd70860fdfd07a0d0845f8e4516aa0bf450548146df6eb6911b2e1378"
+    },
+    {
+      "id": "claims/cert-causal-rct-lift",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-causal-rct-lift.json",
+      "sha256": "d72cce7b7fd3b3deb97a296027c9ce23bef164416960385c33b99d8f1af4f9b9",
+      "digest": "sha256:a476d390667a670188f68bd29554598640fda8a60af4bf448b8ce2fee4688f62"
+    },
+    {
+      "id": "claims/cert-composite-multi-rung",
+      "family": "claims",
+      "kind": "hash",
+      "file": "claims/cert-composite-multi-rung.json",
+      "sha256": "2f196539ecf546e81626643d1a530e7d42564f2ec5fa12e4301699cf28c06228",
+      "digest": "sha256:837a05710dfed93e9eb26a8da7dc6a478ae1689fedcfb89ba5812c1af05a4445"
+    },
+    {
+      "id": "claims/accept-unknown-member",
+      "family": "claims",
+      "kind": "accept",
+      "file": "claims/accept-unknown-member.json",
+      "sha256": "fd45f07dded6cb4f82ef545f4c528e975fdfe07b342f2abaddb257b2624d726d",
+      "interpretation": "reads as claims/cert-point-observation, certificateId sha256:1bb0d9f0199ab674a24f0b3cfce1a4edddf3d990fc1dbba24c1d09a9c156a8b0: the unknown member is ignored",
+      "sameAs": "claims/cert-point-observation"
+    },
+    {
+      "id": "claims/reject-e1-entity-swap",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e1-entity-swap.json",
+      "sha256": "f3d9990c24c445ad192d244f44c8f6e4e8c23ff017165fdeed4e5f122d789e23",
+      "rejectClass": "E1"
+    },
+    {
+      "id": "claims/reject-e1-temporal-window-swap",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e1-temporal-window-swap.json",
+      "sha256": "e9a1e97a888d52022de19b7a97e5be02ec25e040636b9fd75adde6c4ff334336",
+      "rejectClass": "E1"
+    },
+    {
+      "id": "claims/reject-e2-accounting-parens-sign-inversion",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e2-accounting-parens-sign-inversion.json",
+      "sha256": "042ce3b7758957412b6c1ef066fe17f21cd6e45d05be095f255d662686aee321",
+      "rejectClass": "E2"
+    },
+    {
+      "id": "claims/reject-e2-chronological-direction-reversal",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e2-chronological-direction-reversal.json",
+      "sha256": "26286580642e1d0fc30b7cc2849fff8422249fd5f2d2737e566644a6b5abc1d7",
+      "rejectClass": "E2"
+    },
+    {
+      "id": "claims/reject-e3-currency-erasure",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e3-currency-erasure.json",
+      "sha256": "1a9a76fff90aa2bb95c8da29d61ac686de0b5fae383de1c8d43141629fea53d5",
+      "rejectClass": "E3"
+    },
+    {
+      "id": "claims/reject-e3-relative-percent-vs-pp",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e3-relative-percent-vs-pp.json",
+      "sha256": "11e95e941cb3728fc5950c7451e9fb53acf2317931a3fe1c066aa8d3a460ea62",
+      "rejectClass": "E3"
+    },
+    {
+      "id": "claims/reject-e3-bps-on-currency",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e3-bps-on-currency.json",
+      "sha256": "175ca49cce43b95163b22438732c67d04b47eda50a64c14d7f72bfcf8bcdd847",
+      "rejectClass": "E3"
+    },
+    {
+      "id": "claims/reject-e6-non-additive-unweighted-sum",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e6-non-additive-unweighted-sum.json",
+      "sha256": "9bcdf61cda9ed8bd4de1196c84a07c025f892910487d2ec4037110bd3c9dbd63",
+      "rejectClass": "E6"
+    },
+    {
+      "id": "claims/reject-e6-non-additive-unweighted-mean",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e6-non-additive-unweighted-mean.json",
+      "sha256": "ef2cf4657cbff49222688f1a8a6520be7f2388884c29f22fd7308576a5746dfa",
+      "rejectClass": "E6"
+    },
+    {
+      "id": "claims/reject-e7-partial-mtd-unqualified",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e7-partial-mtd-unqualified.json",
+      "sha256": "6c7807cebcd3d6af156db3c59868503b4b4772f7fbd8a8eee00aceb970bf728e",
+      "rejectClass": "E7"
+    },
+    {
+      "id": "claims/reject-e7-completeness-erasure",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-e7-completeness-erasure.json",
+      "sha256": "2828ef67aea7629c0dad2bf8cd1db27bc50fe1c1269222be3f694edde21f3f6c",
+      "rejectClass": "E7"
+    },
+    {
+      "id": "claims/reject-overclaim-causal-over-association",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-overclaim-causal-over-association.json",
+      "sha256": "9dda8908a3529d692527413a795693310e7bc26958a39123cd6ec1f8eded078d",
+      "rejectClass": "epistemicOverclaim"
+    },
+    {
+      "id": "claims/reject-overclaim-drove-over-comparison",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-overclaim-drove-over-comparison.json",
+      "sha256": "68e9226b0f3a10eb9d4bf335329b84c6e9e0c91abc7fdb0d376d0834537844ed",
+      "rejectClass": "epistemicOverclaim"
+    },
+    {
+      "id": "claims/reject-overclaim-lifted-over-unannotated-default",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-overclaim-lifted-over-unannotated-default.json",
+      "sha256": "567b5c3b6a4f2fc5fba764b9777f4c0ed11596481240382b68c5f482b142031a",
+      "rejectClass": "epistemicOverclaim"
+    },
+    {
+      "id": "claims/reject-certificate-id-mismatch",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-certificate-id-mismatch.json",
+      "sha256": "8441d390b42051226167b7e235eb9da064b2b5d4aa48182d9af6911c97d31d15",
+      "rejectClass": "fact-id-mismatch"
+    },
+    {
+      "id": "claims/reject-unknown-epistemic-rung",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-unknown-epistemic-rung.json",
+      "sha256": "90b28e72c56964239faeb22835ad7fd38ff4e834258ab26339b64a10ea5cddc7",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "claims/reject-unit-non-canonical",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-unit-non-canonical.json",
+      "sha256": "3bfa653f8fb694762b257f34684b4e016577ebd672de6e8cdca3c596c8422c8e",
+      "rejectClass": "unit-invalid"
+    },
+    {
+      "id": "claims/reject-sources-unordered",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-sources-unordered.json",
+      "sha256": "f9ec49992129b5c8c8c713884e53d0543ed474aebc4035dc425fc79e270699d3",
+      "rejectClass": "registry-unordered"
+    },
+    {
+      "id": "claims/reject-member-order",
+      "family": "claims",
+      "kind": "reject",
+      "file": "claims/reject-member-order.json",
+      "sha256": "0b426e213b869b4e9654a4f5576df61904768f8051f75f616d1f9f8474f9588f",
       "rejectClass": "not-canonical"
     }
   ]

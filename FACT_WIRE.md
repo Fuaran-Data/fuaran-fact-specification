@@ -1,11 +1,12 @@
 # Fact wire specification
 
-**Version 1, revision 1.5** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
+**Version 1, revision 1.7** (§8). A language-neutral statement of the **Fact**: a verified assertion that a metric of a subject
 had a value over a period, as known at an instant, made by a stated method from stated inputs. This
 document fixes the record, its encoding, the **identity frame** every host must reproduce byte for
 byte, the four laws a history of facts obeys, the metric and subject **definitions** a host needs to
-read a value, the one **rendering** of a value every host shows and compares, and the distinct
-**ModelledFact** document kind for published model outputs. The executable half is [`wire-fixtures/`](wire-fixtures/README.md): an implementation
+read a value, the one **rendering** of a value every host shows and compares, the distinct
+**ModelledFact** document kind for published model outputs, and the **ClaimTree** and
+**ClaimCertificate** document kinds for proof-carrying epistemic and dimensional claims. The executable half is [`wire-fixtures/`](wire-fixtures/README.md): an implementation
 certifies by reading, re-encoding, re-hashing and refusing the documents it lists. Where this prose and
 the corpus disagree, that is a defect in this document; the corpus is the tie-breaker until the text is
 fixed.
@@ -21,7 +22,7 @@ says so (§9.1).
 
 **Section map.** §1 scope, §2 conformance scope, §3 canonical encoding, §4 identity, §5 the Fact
 record, §6 the laws, §7 definitions and registries, §8 versioning, §9 certifying, §10 rendering, §11
-modelled facts. Appendix A is the implementation checklist; Appendix B is non-normative.
+modelled facts, §12 epistemic claims and claim certificates. Appendix A is the implementation checklist; Appendix B is non-normative.
 
 ---
 
@@ -31,9 +32,11 @@ modelled facts. Appendix A is the implementation checklist; Appendix B is non-no
 evidence, confidence and disclosure label (§5); the identity frame and the input-hash form (§4); the
 lineage key, supersession, as-of visibility, forecastness and freshness (§6); metric and subject
 definitions, and the registry documents that list them (§7); the rendering standard, the one text
-a value is shown as under its metric's display format (§10); and the ModelledFact document kind, its
+a value is shown as under its metric's display format (§10); the ModelledFact document kind, its
 model provenance, optional uncertainty, domain-separated identity frame and cross-type refusal rules
-(§11).
+(§11); and the 5-rung `EpistemicRung` lattice, typed 6-tuple `ClaimTree`, closed `ClaimRefusal`
+semantic verifier vocabulary (`E1`, `E2`, `E3`, `E6`, `E7`, `epistemicOverclaim`), and content-addressed
+`ClaimCertificate` (`claim-certificate-sha256-v1`, §12).
 
 **Out of scope, deliberately.** Where facts are stored and how; who may see a fact, and the enforcement
 of any disclosure label; queries over populations of facts; signatures over a fact or a set of facts;
@@ -211,10 +214,10 @@ names its class; refusing it for another is not a pass.
 | `token-invalid` | §3.5; a definition id outside §7.1's grammar. |
 | `interval-inverted` | An interval's `low` exceeds its `high`, or an uncertainty interval's `lower` exceeds its `upper` (§11.4). |
 | `period-inverted` | A period's `from` is after its `to`. |
-| `fact-id-mismatch` | A `fact` or `modelled-fact` `id` is not the digest its own members frame to (§4, §11.5). |
-| `unit-invalid` | A metric's `unit` is not canonical unit text (§7.2). |
+| `fact-id-mismatch` | A `fact` or `modelled-fact` `id`, or a `claimCertificate`'s `certificateId`, is not the digest its own members frame to (§4, §11.5, §12.5). |
+| `unit-invalid` | A metric's, claim binding's or claim source's `unit` is not canonical unit text (§7.2, §12.3, §12.5). |
 | `display-format-invalid` | §7.1's display-format rules. |
-| `registry-unordered` | A registry's ids are not unique and ascending (§7.4). |
+| `registry-unordered` | A registry's ids, a claim node's `qualifiers` or a claim certificate's `sources` `factId`s are not unique and ascending (§7.4, §12.3, §12.5). |
 | `history-id-repeated` | A history accepts one id twice (§6.3, L1). |
 | `supersedes-unknown` | `supersedes` names no earlier fact of the history (§6.3, L3). |
 | `supersedes-cross-lineage` | `supersedes` names a fact of another lineage (L3). |
@@ -807,6 +810,19 @@ re-encodes it as the 13-member definition without the declaration; such a reader
 temporal declaration, so any host that sums finer periods into a coarser period MUST read revision 1.6
 and check `temporalRollUp` rather than `rollUp`.
 
+**What revision 1.7 changed, inside version 1** (`DECISIONS.md` D8). §12 defines the totally ordered
+5-rung `EpistemicRung` lattice (`"observation"` < `"comparison"` < `"association"` <
+`"quasiExperimental"` < `"causal"`, defaulting unannotated source methods fail-safe to
+`"observation"`), the `claimTree` and `claimCertificate` document kinds with their schemas
+(`schemas/v1/claim-tree.schema.json`, `schemas/v1/claim-certificate.schema.json`), the closed 6-code
+`ClaimRefusal` semantic verifier vocabulary (`E1`, `E2`, `E3`, `E6`, `E7`, `epistemicOverclaim`), the
+domain-separated `claim-certificate-sha256-v1` digest law (§12.5), and the `claims` corpus family
+(`wire-fixtures/claims/`). This is additive under §8: `wireVersion` stays `1`, the wire `RefusalClass`
+vocabulary (§3.6) stays closed at 22 codes, and every pre-1.7 document and vector keeps its exact
+canonical bytes and digest. **An older reader** (revision 1.6 or earlier) refuses `claimTree` and
+`claimCertificate` documents with `kind-unknown` and never misreads them as an observed `Fact` or
+`ModelledFact`.
+
 **The temporal extent moves down to Core.** Core has no period type today, so §5.4 and §3.4 specify
 one here. The first time a Compute phase needs a period (forecasting, sequences), the type moves to
 Core, and this specification then cites it as it cites Core's units, with the bytes of §3.4 and §4.3
@@ -838,6 +854,7 @@ ordinary `reject` vectors and its positive vectors ordinary `round-trip` vectors
 | `modelled-fact` | the modelled-fact id, §11.5 | the modelled fact's own members |
 | `lineage` | the lineage digest, §6.1; the vector also states the `lineageKey` itself, and both are checked | the fact's own members |
 | `definition`, `registry` | the definition digest, §7.5 | the document's bytes |
+| `claims` | the claim certificate id, §12.5 (`sha256:` + 64 lower-case hex digits) | the certificate's own members (`claim-certificate-sha256-v1` frame) |
 
 ### 9.3 Relations
 
@@ -859,10 +876,10 @@ emitter and the corpus in one change**, and `pwsh ./run.ps1` passes over the res
 ### 9.6 Document kinds and schemas
 
 `fact`, `modelled-fact`, `metricDefinition`, `subjectDefinition`, `metricRegistry`, `subjectRegistry`, `factHistory`,
-`asOfView`, `factStatus`, `renderedValue` — each has a JSON Schema under `schemas/v1/`, and so do the subject
+`asOfView`, `factStatus`, `renderedValue`, `claimTree`, `claimCertificate` — each has a JSON Schema under `schemas/v1/`, and so do the subject
 reference, value, temporal extent, method, evidence, disclosure label and staleness policy (§5,
 §7.1). The schemas are **structural and subordinate**: what a pattern cannot express (a
-decimal's range, a calendar date, unit text, the identity frame, the laws) is stated here and pinned by
+decimal's range, a calendar date, unit text, the identity frame, the laws, semantic claim verification) is stated here and pinned by
 the corpus. A document can pass its schema and still be refused.
 
 ## 10. Rendering
@@ -1123,6 +1140,177 @@ remains closed:
 
 ---
 
+## 12. Epistemic claims and claim certificates
+
+A **ClaimTree** (`kind` `"claimTree"`) is a structured, language-neutral representation of a
+quantitative, comparative, aggregate or composite statement over `Fact` and `ModelledFact` sources,
+binding every node to a typed 6-tuple `(subject, metric, temporalWindow, unit, rollUpLaw,
+epistemicRung)`. A **ClaimCertificate** (`kind` `"claimCertificate"`) pairs a verified `ClaimTree`
+with the ordered ground-truth `ClaimSource` records it cites, the derived epistemic bounds
+`(minSourceMethodRung, maxClaimRung)`, and a domain-separated SHA-256 content address
+(`claim-certificate-sha256-v1`) so any offline auditor or document reader can verify dimensional,
+sign, roll-up, window-completeness and epistemic soundness without regexes or private state.
+
+### 12.1 The `EpistemicRung` lattice
+
+`EpistemicRung` is a closed 5-element finite linear order (`rank` 0 to 4, meet = `min`, join = `max`,
+bottom = `"observation"`, top = `"causal"`):
+
+| Rank | Wire token | Maximum licensed inference |
+|---|---|---|
+| `0` | `"observation"` | Direct descriptive observation or single-period readout. |
+| `1` | `"comparison"` | Deterministic entity-over-entity or period-over-period difference or ratio, with no statistical association or causal claim. |
+| `2` | `"association"` | Statistical correlation, trend, regression or clustering co-movement without quasi-experimental or interventional identification. |
+| `3` | `"quasiExperimental"` | Quasi-experimental identification design (such as difference-in-differences, synthetic control, regression discontinuity or instrumental variables). |
+| `4` | `"causal"` | Randomised experiment or structurally identified interventional counterfactual lift. |
+
+Any other token or non-string value is refused (`shape-invalid`).
+
+**Fail-safe default for unannotated methods.** A source method whose card or provenance carries no
+`EpistemicRung` annotation (`sourceMethodRung: null` on `ClaimSource`, §12.5) resolves fail-safe to
+`"observation"` (rank `0`) — **never** `"causal"`.
+
+### 12.2 Claim verb classes
+
+`ClaimVerbClass` classifies the inferential force of a statement's verb and maps totally to the
+minimum `EpistemicRung` (`verbRung`) required to license it:
+
+| `verbClass` | `verbRung` | Rank | Representative surface verbs |
+|---|---|---|---|
+| `"observed"` | `"observation"` | `0` | *stood at*, *recorded*, *totalled* |
+| `"compared"` | `"comparison"` | `1` | *increased by*, *decreased by*, *exceeded* |
+| `"associated"` | `"association"` | `2` | *correlated with*, *tracked with*, *co-moved with* |
+| `"attributedQuasiExperimental"` | `"quasiExperimental"` | `3` | *quasi-experimentally shifted*, *estimated DiD effect* |
+| `"caused"` | `"causal"` | `4` | *caused* |
+| `"drove"` | `"causal"` | `4` | *drove* |
+| `"lifted"` | `"causal"` | `4` | *lifted* |
+
+Any other token is refused (`shape-invalid`).
+
+### 12.3 `ClaimTree` and the 6-tuple binding
+
+A top-level `ClaimTree` document (`schemas/v1/claim-tree.schema.json`) has four members in declaration
+order:
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `kind` | `"claimTree"` | distinct document kind (§3.2, §9.6, §12.6) |
+| 2 | `wireVersion` | integer `1` | |
+| 3 | `claimId` | definition id | §7.1's grammar (`[A-Za-z0-9][A-Za-z0-9._-]*`; empty is `shape-invalid`, else `token-invalid`) |
+| 4 | `root` | `ClaimNode` | below |
+
+Each **`ClaimNode`** has four members in declaration order:
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `binding` | `ClaimBinding` | the 6-tuple `(subject, metric, temporalWindow, unit, rollUpLaw, epistemicRung)` |
+| 2 | `verbClass` | `ClaimVerbClass` | §12.2 |
+| 3 | `qualifiers` | list of `ClaimQualifier` | closed set `["partialWindow", "fxConverted", "weighted"]`, unique and sorted in ascending UTF-16 ordinal order (`registry-unordered` if unsorted or repeated; `shape-invalid` outside set) |
+| 4 | `form` | `ClaimForm` | tagged shape: `"point"`, `"comparison"`, `"aggregation"` or `"composite"` |
+
+**`ClaimBinding` (the 6-tuple)** has six members in declaration order:
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `subject` | `SubjectRef` | §5.2 |
+| 2 | `metric` | metric id | §5.1 (`shape-invalid` if empty, `token-invalid` if it contains `\|`) |
+| 3 | `temporalWindow` | `TemporalWindow` | `{ "period": TemporalExtent (§5.4), "completeness": WindowCompleteness }`, where `completeness` is `"complete"` \| `"partialWtd"` \| `"partialMtd"` \| `"partialQtd"` \| `"partialYtd"` |
+| 4 | `unit` | unit text | canonical `Fuaran.Core.Unit` text (§7.2; `unit-invalid` if invalid or non-canonical) |
+| 5 | `rollUpLaw` | `ClaimRollUpLaw` | `{ "acrossSubjects": ("additive" \| "nonAdditive" \| null), "overTime": ("additive" \| "nonAdditive" \| null) }` |
+| 6 | `epistemicRung` | `EpistemicRung` | §12.1 |
+
+**`RenderedSign`** states how the claim's surface rendering marks sign: `"unsigned"` (no sign prefix
+or brackets; non-negative values `>= 0` only), `"explicitPlus"` (leading `+`; strictly positive values
+`> 0` only), `"minus"` (leading `-`; strictly negative values `< 0` only), or `"accountingParens"`
+(accounting parentheses `(1,234)`, which denote a strictly negative quantity `< 0` only).
+
+**`ClaimForm`** is a tagged shape (§3.2; unknown `kind` is refused `kind-unknown`):
+
+1. **`"point"`** — members `kind`, `sourceFactId` (64 lower-case hex digits), `statedValue` (decimal
+   text, §3.3), `renderedSign` (`RenderedSign`).
+2. **`"comparison"`** — members `kind`, `focalFactId` (64-hex), `baselineFactId` (64-hex),
+   `baselineSubject` (`SubjectRef`), `baselineWindow` (`TemporalWindow`), `comparisonScale`
+   (`"absoluteDifference"` \| `"relativePercent"` \| `"percentagePoints"` \| `"basisPoints"`),
+   `direction` (`"increase"` \| `"decrease"` \| `"unchanged"`), `statedDelta` (decimal text),
+   `renderedSign` (`RenderedSign`).
+3. **`"aggregation"`** — members `kind`, `axis` (`"acrossSubjects"` \| `"overTime"`), `operator`
+   (`"unweightedSum"` \| `"unweightedMean"` \| `"denominatorWeighted"`), `operandFactIds` (non-empty
+   list of 64-hex fact ids), `weights` (`null` when `operator` is `"unweightedSum"` or
+   `"unweightedMean"`, and a list of strictly positive decimal texts of the exact length of
+   `operandFactIds` when `operator` is `"denominatorWeighted"`; mismatched nullness/length is
+   `shape-invalid`, a weight `<= 0` is `decimal-invalid`), `statedValue` (decimal text), `renderedSign`
+   (`RenderedSign`).
+4. **`"composite"`** — members `kind`, `children` (non-empty list of `ClaimNode`).
+
+### 12.4 `ClaimRefusal` semantic verification laws
+
+Semantic verification evaluates a `ClaimTree` against a list of `ClaimSource` records (§12.5) using
+exact arbitrary-precision rational arithmetic (never IEEE-754 floating-point) and refuses an unsound
+claim with one code from the closed 6-code **`ClaimRefusal`** vocabulary:
+
+| Code | Name | Condition refused |
+|---|---|---|
+| `E1` | Entity, metric or temporal-window swap | A cited `factId` is absent from `sources`, or a `ClaimCertificate` carries an uncited `ClaimSource`; a `"point"` or `"comparison"` focal/baseline `subject`, `metric` or `temporalWindow.period` disagrees with its cited `ClaimSource`; an `"aggregation"` operand disagrees with `binding.metric`, disagrees with `binding.temporalWindow.period` (`acrossSubjects`), or disagrees with `binding.subject` or falls outside `[binding.temporalWindow.period.from, binding.temporalWindow.period.to]` (`overTime`). |
+| `E2` | Accounting sign inversion or chronological direction reversal | `renderedSign` contradicts the numeric sign of `statedValue` or `statedDelta` (such as `"accountingParens"` `(1,234)` paired with a non-negative number, `"explicitPlus"` `+1,234` paired with `<= 0`, `"minus"` paired with `>= 0`, or `"unsigned"` paired with `< 0`); `statedValue` or `statedDelta` inverts the sign of a non-zero ground-truth quantity (such as reading `-12500.00` `(12,500)` as `+12500.00`); a same-subject temporal `"comparison"` places `focal` chronologically at or before `baseline` (`!(baseline.from < focal.from && baseline.to <= focal.to)`); or `direction` (`"increase"` / `"decrease"` / `"unchanged"`) disagrees with `sign(focal - baseline)`. |
+| `E3` | Currency erasure, unit incompatibility or `%` vs `pp`/`bps` mismatch | Cited source units and `binding.unit` are incompatible in `Fuaran.Core.Unit` (including currency erasure `[GBP]` → `1` or `[GBP]` → `%`, and cross-currency mixing `[GBP]` vs `[USD]`); `"absoluteDifference"` is used over a `"%"` source metric (where `"percentagePoints"`, `"basisPoints"` or `"relativePercent"` is required); `"relativePercent"` is used without `binding.unit = "%"` or over a zero baseline; `"percentagePoints"` or `"basisPoints"` is applied to a non-dimensionless metric (such as `[GBP]`); or `statedValue` / `statedDelta` has the same sign as the exact rational ground-truth quantity after `Fuaran.Core.Unit` scale conversion (`((f - b) * 100) / \|b\|` for `"relativePercent"`, `(f_1 - b_1) * 100` for `"percentagePoints"`, `(f_1 - b_1) * 10000` for `"basisPoints"`, where `f_1, b_1` are converted to unit `"1"`) and differs in magnitude (such as stating `2%` relative change for a `10% → 12%` move that is `+20%` relative and `+2 pp`). |
+| `E6` | Non-additive summation or unweighted averaging | `binding.rollUpLaw` declares `"additive"` on an axis where any cited source is `"nonAdditive"` or `null` (undeclared); or an `"aggregation"` uses `"unweightedSum"` or `"unweightedMean"` on an axis where `binding.rollUpLaw` or any operand source is `"nonAdditive"` or `null` (unweighted summation or averaging across `nonAdditive` ratios, rates, shares or stocks; only `"denominatorWeighted"` with positive weights is admissible over `"nonAdditive"`). |
+| `E7` | Unqualified partial temporal window or completeness erasure | Any node's `temporalWindow.completeness` (or `baselineWindow.completeness`) disagrees with its cited source's `completeness`, or erases a partial window (`"partialWtd"`, `"partialMtd"`, `"partialQtd"`, `"partialYtd"`) to `"complete"`; or a `"comparison"` involves any partial focal or baseline window without `"partialWindow"` in `node.qualifiers`. |
+| `epistemicOverclaim` | Epistemic rung or causal verb exceeds source methods | On any node `n` in `ClaimTree`, `verbRung(n.verbClass) > n.binding.epistemicRung` or `max(verbRung(n.verbClass), n.binding.epistemicRung) > min_{s in citedSources(n)} effectiveSourceRung(s)`, where `effectiveSourceRung(s)` defaults `null` to `"observation"`. |
+
+**Deterministic evaluation order.** On each node (children first left-to-right on `"composite"`, then
+the composite node itself), checks execute in the exact order:
+`E1` → `E7` → `E6` → (`E3` unit/scale admissibility → `E2` chronological/sign/direction consistency →
+`E3` exact rational magnitude) → `epistemicOverclaim`. After the root node passes, `ClaimCertificate`
+verifies that every `ClaimSource` in `sources` is cited at least once by `claim` (else `E1`).
+
+### 12.5 `ClaimCertificate` and `claim-certificate-sha256-v1`
+
+A top-level `ClaimCertificate` document (`schemas/v1/claim-certificate.schema.json`) has eight members
+in declaration order:
+
+| # | Member | Type | Notes |
+|---|---|---|---|
+| 1 | `kind` | `"claimCertificate"` | distinct document kind (§3.2, §9.6, §12.6) |
+| 2 | `wireVersion` | integer `1` | |
+| 3 | `scheme` | `"claim-certificate-sha256-v1"` | `shape-invalid` if any other value |
+| 4 | `certificateId` | `sha256:` + 64 lower-case hex digits | `shape-invalid` outside form; verified against the frame below (`fact-id-mismatch`) |
+| 5 | `claim` | `ClaimTree` | §12.3 |
+| 6 | `sources` | non-empty list of `ClaimSource` | unique `factId`s in ascending UTF-16 ordinal order (`registry-unordered` if unsorted or duplicate; `shape-invalid` if empty) |
+| 7 | `minSourceMethodRung` | `EpistemicRung` | MUST equal $\min_{s \in \text{sources}} \text{effectiveSourceRung}(s)$ (`shape-invalid` if mismatched after semantic verification) |
+| 8 | `maxClaimRung` | `EpistemicRung` | MUST equal $\max_{n \in \text{claim}} \max(\text{verbRung}(n.\text{verbClass}), n.\text{binding}.\text{epistemicRung})$ (`shape-invalid` if mismatched after semantic verification) |
+
+Each **`ClaimSource`** has nine members in declaration order: `factId` (64 lower-case hex digits),
+`subject` (`SubjectRef`), `metric` (metric id), `temporalWindow` (`TemporalWindow`), `unit` (canonical
+`Fuaran.Core.Unit` text, `unit-invalid` if invalid/non-canonical), `rollUpLaw` (`ClaimRollUpLaw`),
+`value` (decimal text, §3.3), `methodId` (non-empty string without `|`, `shape-invalid` /
+`token-invalid`), and `sourceMethodRung` (`EpistemicRung` or `null`).
+
+**The `claim-certificate-sha256-v1` digest.** `certificateId` is `"sha256:"` followed by the 64
+lower-case hex digits of SHA-256 over the UTF-8 bytes of §4.1's UTF-16 length-prefixed frame
+(`<utf16-length>:<field>`) over five fields in order:
+
+| # | Field |
+|---|---|
+| 1 | the literal `"claim-certificate-sha256-v1"` (`27:claim-certificate-sha256-v1`, domain-separated from §4.2's `4:fact` and §11.5's `13:modelled-fact`) |
+| 2 | the canonical JSON text (§3.1) of `claim` (`ClaimTree`) |
+| 3 | the canonical JSON text (§3.1) of the JSON array `sources` (`[ClaimSource, ...]`) |
+| 4 | `minSourceMethodRung` |
+| 5 | `maxClaimRung` |
+
+**Verification order on read.** Structural and canonical member-form checks run first; semantic
+verification (§12.4) runs next (refusing with `ClaimRefusal` `E1`, `E2`, `E3`, `E6`, `E7` or
+`epistemicOverclaim`); derived `minSourceMethodRung` and `maxClaimRung` equality checks run next
+(`shape-invalid`); `certificateId` recomputation runs next (`fact-id-mismatch`); and whole-document
+canonical encoding order runs last (`not-canonical`).
+
+### 12.6 Cross-type refusal
+
+`claimTree` and `claimCertificate` are disjoint from `fact`, `modelled-fact` and every other document
+kind: typed readers for `fact` or `modelled-fact` refuse both with `kind-unknown`, and typed readers for
+`claimTree` or `claimCertificate` refuse any other `kind` with `kind-unknown`.
+
+---
+
 ## Appendix A — implementation checklist
 
 Ordered by how often each is the thing that is wrong.
@@ -1151,6 +1339,10 @@ Ordered by how often each is the thing that is wrong.
     and is refused (`kind-unknown`) wherever an observed `Fact` is expected (§11).
 14. `temporalRollUp` is **omitted when undeclared** (never `null`), is independent of subject `rollUp`,
     and its absence is **not** permission to sum over time (§7.1).
+15. Unannotated `sourceMethodRung: null` defaults fail-safe to **`"observation"`** (never `"causal"`),
+    semantic claim arithmetic is **exact rational** (never floating-point), `qualifiers` and `sources`
+    are unique and ordered ordinally, and `claim-certificate-sha256-v1` frames with the literal
+    `claim-certificate-sha256-v1` (§12).
 
 ## Appendix B — non-normative: the resident emitter
 

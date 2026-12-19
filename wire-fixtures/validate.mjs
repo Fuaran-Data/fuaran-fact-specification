@@ -130,7 +130,11 @@ export function check(root) {
     if (v.file !== `${v.id}.json` || v.id.split("/")[0] !== v.family) bad.push(`${v.id}: its id, family and file disagree`);
     if (!manifest.families.includes(v.family)) bad.push(`${v.id}: family '${v.family}' is not enumerated`);
     if (!KINDS.includes(v.kind)) bad.push(`${v.id}: kind '${v.kind}' is not in the taxonomy`);
-    if (v.kind === "reject" && !manifest.rejectClasses.includes(v.rejectClass)) bad.push(`${v.id}: reject class '${v.rejectClass}' is not in the vocabulary`);
+    if (v.kind === "reject") {
+      const inWire = manifest.rejectClasses.includes(v.rejectClass);
+      const inClaim = v.family === "claims" && (manifest.claimRefusalCodes ?? []).includes(v.rejectClass);
+      if (!inWire && !inClaim) bad.push(`${v.id}: reject class '${v.rejectClass}' is not in the vocabulary`);
+    }
     if (v.kind === "hash" && !manifest.digests[v.family]) bad.push(`${v.id}: a hash vector in a family with no stated digest`);
     listed.add(v.file);
     const path = join(root, v.file);
@@ -142,6 +146,8 @@ export function check(root) {
   }
   for (const f of onDisk) if (!listed.has(f)) bad.push(`${f}: on disk, not in the manifest`);
   if (JSON.stringify(manifest.rejectClasses) !== JSON.stringify(F.REJECT_CLASSES)) bad.push("rejectClasses: differs from the reader's closed vocabulary");
+  if (JSON.stringify(manifest.claimRefusalCodes) !== JSON.stringify(F.CLAIM_REFUSAL_CODES))
+    bad.push("claimRefusalCodes: differs from the claim verifier's closed vocabulary");
 
   // 2–3. schemas and kinds
   const schemas = schemaChecker(root);
@@ -160,7 +166,8 @@ export function check(root) {
         F.readDocument(bytes);
         bad.push(`${v.id}: read without refusal; the manifest says it is refused as ${v.rejectClass}`);
       } catch (e) {
-        if (!(e instanceof F.Refusal)) bad.push(`${v.id}: failed outside the reject vocabulary: ${e.message}`);
+        const validErr = e instanceof F.Refusal || (v.family === "claims" && e instanceof F.ClaimRefusal);
+        if (!validErr) bad.push(`${v.id}: failed outside the reject vocabulary: ${e.message}`);
         else if (e.cls !== v.rejectClass) bad.push(`${v.id}: refused as ${e.cls}, the manifest says ${v.rejectClass} (${e.message})`);
       }
       continue;
@@ -197,6 +204,21 @@ export function check(root) {
           bad.push(`${v.id}: cross-type read refused as ${e instanceof F.Refusal ? e.cls : e.message}, expected kind-unknown`);
       }
     }
+    if (r.kind === "claimTree" || r.kind === "claimCertificate") {
+      for (const [label, reader] of [
+        ["fact", F.readFactDocument],
+        ["modelled-fact", F.readModelledFactDocument],
+        [r.kind === "claimTree" ? "claimCertificate" : "claimTree", r.kind === "claimTree" ? F.readClaimCertificateDocument : F.readClaimTreeDocument],
+      ]) {
+        try {
+          reader(bytes);
+          bad.push(`${v.id}: cross-type read leak — ${r.kind} read as ${label}`);
+        } catch (e) {
+          if (!(e instanceof F.Refusal) || e.cls !== "kind-unknown")
+            bad.push(`${v.id}: cross-type read refused as ${e instanceof F.Refusal ? e.cls : e.message}, expected kind-unknown`);
+        }
+      }
+    }
     const reencoded = F.encode(r.tree);
     if (v.kind === "accept") {
       if (r.unknown.length === 0) bad.push(`${v.id}: an accept vector carries nothing a reader must ignore`);
@@ -214,7 +236,9 @@ export function check(root) {
             ? F.modelledFactId(r.value)
             : v.family === "lineage"
               ? F.lineageDigest(r.value)
-              : F.definitionDigest(bytes);
+              : v.family === "claims"
+                ? F.claimCertificateId(r.value)
+                : F.definitionDigest(bytes);
       if (digest !== v.digest) bad.push(`${v.id}: digest ${v.digest} does not recompute (${digest})`);
     }
     if (v.family === "lineage" && v.lineageKey !== F.lineageKey(r.value)) bad.push(`${v.id}: lineageKey does not recompute (${F.lineageKey(r.value)})`);
@@ -246,6 +270,10 @@ export function check(root) {
     for (const fam of manifest.laws[law] ?? []) if (!manifest.families.includes(fam)) bad.push(`law ${law}: family ${fam} is not enumerated`);
   }
   for (const v of vectors) if (v.law && !(manifest.laws[v.law] ?? []).includes(v.family)) bad.push(`${v.id}: law ${v.law} does not list family ${v.family}`);
+  for (const code of F.CLAIM_REFUSAL_CODES) {
+    if (!vectors.some((v) => v.family === "claims" && v.kind === "reject" && v.rejectClass === code))
+      bad.push(`claimRefusal ${code}: needs at least one negative reject vector in claims/`);
+  }
   return { bad, count: vectors.length };
 }
 
@@ -296,6 +324,18 @@ function selfTest() {
       for (const v of m.vectors) if (v.law === "L4" && v.kind === "reject") delete v.law;
       writeFileSync(join(c, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
     }],
+    ["a claimCertificate hash digest is wrong", (c) => {
+      const m = JSON.parse(readFileSync(join(c, "manifest.json"), "utf8"));
+      m.vectors.find((v) => v.family === "claims" && v.kind === "hash").digest = "sha256:" + "0".repeat(64);
+      writeFileSync(join(c, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
+    }],
+    ["a claimRefusal code loses its negative vector", (c) => {
+      const m = JSON.parse(readFileSync(join(c, "manifest.json"), "utf8"));
+      for (const v of m.vectors)
+        if (v.family === "claims" && v.kind === "reject" && v.rejectClass === "epistemicOverclaim")
+          v.rejectClass = "E1";
+      writeFileSync(join(c, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
+    }],
   ];
   for (const [what, mutate] of mutations) {
     const { scratch, corpus } = scratchCopy();
@@ -318,6 +358,9 @@ function selfTest() {
   const distDoc = JSON.parse(readFileSync(join(HERE, "identity", "asserted-distribution.json"), "utf8"));
   const mfDistDoc = JSON.parse(readFileSync(join(HERE, "modelled-fact", "refit-preview-distribution.json"), "utf8"));
   const metricDoc = JSON.parse(readFileSync(join(HERE, "definition", "metric-revenue.json"), "utf8"));
+  const claimCertSchemaFile = join(HERE, "..", "schemas", "v1", "claim-certificate.schema.json");
+  const claimCertSchema = schemas.load(claimCertSchemaFile);
+  const claimCertDoc = JSON.parse(readFileSync(join(HERE, "claims", "cert-point-observation.json"), "utf8"));
   const schemaNegatives = [
     ["fact-value buckets number value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = 371000; return schemas.validate(d, factSchema, factSchemaFile); }],
     ["fact-value buckets object value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = { raw: "371000" }; return schemas.validate(d, factSchema, factSchemaFile); }],
@@ -329,6 +372,8 @@ function selfTest() {
     ["metric-definition temporalRollUp bare string", () => { const d = structuredClone(metricDoc); d.temporalRollUp = "additive"; return schemas.validate(d, metricSchema, metricSchemaFile); }],
     ["metric-definition temporalRollUp missing kind", () => { const d = structuredClone(metricDoc); d.temporalRollUp = {}; return schemas.validate(d, metricSchema, metricSchemaFile); }],
     ["metric-definition temporalRollUp unknown kind", () => { const d = structuredClone(metricDoc); d.temporalRollUp = { kind: "last" }; return schemas.validate(d, metricSchema, metricSchemaFile); }],
+    ["claim-certificate unknown scheme", () => { const d = structuredClone(claimCertDoc); d.scheme = "claim-certificate-sha256-v2"; return schemas.validate(d, claimCertSchema, claimCertSchemaFile); }],
+    ["claim-certificate unknown epistemicRung", () => { const d = structuredClone(claimCertDoc); d.maxClaimRung = "speculative"; return schemas.validate(d, claimCertSchema, claimCertSchemaFile); }],
   ];
   for (const [what, run] of schemaNegatives) {
     if (run().length === 0) throw new Error(`self-test: schema admitted ${what}`);

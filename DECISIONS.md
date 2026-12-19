@@ -482,3 +482,61 @@ existing vector keeps its exact bytes and digest (including `definition/metric-r
 `definition/metric-revenue-temporal-additive` to show the digest stays unchanged when omitted and moves
 when declared), and the corpus adds 13 vectors (5 `hash`, 1 `accept` and 6 `reject` in `definition`, plus
 1 `hash` in `registry`), moving from 204 to 217 vectors with 23 relations.
+
+## D8 — Revision 1.7: the 5-rung `EpistemicRung` lattice, 6-tuple `ClaimTree`, `ClaimRefusal` semantic verifier, and `claim-certificate-sha256-v1` (Phase 116, 2026-12-19)
+
+Before revision 1.7, the specification defined observed `Fact` records (§5), metric and subject
+definitions with independent subject and temporal roll-up laws (§7), the canonical value rendering
+standard (§10), and `ModelledFact` outputs (§11), while leaving structured quantitative, comparative and
+causal statements over those facts without a wire format, epistemic lattice, or offline-verifiable
+certificate. Downstream consumers checking prose or slides against facts either fell back to ad-hoc
+scalar text comparison — missing entity/period swaps (`E1`), accounting bracket sign inversions `(1,234)`
+versus `+1,234` and chronological reversals (`E2`), currency erasure and relative `%` versus absolute
+`pp`/`bps` confusion (`E3`), unweighted summation or averaging across `nonAdditive` ratios/rates (`E6`),
+incomplete WTD/MTD/QTD windows compared against complete prior periods without a `partialWindow`
+qualifier (`E7`), and causal verbs (`caused`, `drove`, `lifted`) asserted over observational or
+associational methods (`epistemicOverclaim`) — or coupled directly to method-card packages across
+repositories. **Premises checked at take:** revision 1.6 (`D7`) stands at 217 vectors across 10 families
+with 23 relations and 22 closed wire `RefusalClass` codes (§3.6); specifying the epistemic lattice and
+claim certificate wire contract here first keeps downstream packages strictly acyclic.
+
+**(1) The 5-rung `EpistemicRung` linear order and fail-safe `"observation"` default (§12.1, §12.2).**
+`EpistemicRung` is a closed 5-token total order:
+`"observation"` (rank 0) < `"comparison"` (rank 1) < `"association"` (rank 2) < `"quasiExperimental"`
+(rank 3) < `"causal"` (rank 4). Every `ClaimVerbClass` (`"observed"`, `"compared"`, `"associated"`,
+`"attributedQuasiExperimental"`, `"caused"`, `"drove"`, `"lifted"`) maps totally to the minimum rung
+required to license it (`"caused"`, `"drove"`, and `"lifted"` all map to `"causal"`). A `ClaimSource`
+whose producing method is unannotated (`sourceMethodRung: null`) resolves fail-safe to `"observation"`
+— never `"causal"` — and every node `n` in a `ClaimTree` must satisfy
+`verbRung(n.verbClass) <= n.binding.epistemicRung <= min_{s in citedSources(n)} effectiveSourceRung(s)`.
+*Alternative.* Defaulting an unannotated method to `"association"` or `"causal"`: unsoundly licenses
+correlational or causal verbs from descriptive readouts that never declared an identification design.
+
+**(2) Typed 6-tuple `ClaimTree` and exact-rational `ClaimRefusal` vocabulary (§12.3, §12.4).**
+Every `ClaimNode` binds `(subject, metric, temporalWindow, unit, rollUpLaw, epistemicRung)`, where
+`unit` is canonical `Fuaran.Core.Unit` text (§7.2), `temporalWindow` pairs `TemporalExtent` with
+`WindowCompleteness` (`"complete"` | `"partialWtd"` | `"partialMtd"` | `"partialQtd"` | `"partialYtd"`),
+and `rollUpLaw` pairs independent `acrossSubjects` and `overTime` declarations. Semantic verification
+evaluates `"point"`, `"comparison"`, `"aggregation"`, and `"composite"` forms in exact arbitrary-precision
+rational arithmetic (using `Fuaran.Core.Unit`'s dimensional compatibility and exact rational scale
+conversion factors, never IEEE-754 floating-point) in deterministic stage order
+`E1` → `E7` → `E6` → (`E3` unit/scale → `E2` chronological/sign/direction → `E3` magnitude) →
+`epistemicOverclaim`. Wire `RefusalClass` (§3.6) stays closed at 22 codes, while `manifest.json`
+enumerates `claimRefusalCodes` (`["E1", "E2", "E3", "E6", "E7", "epistemicOverclaim"]`) separately so
+existing `Fact` readers take no breaking union-case addition.
+
+**(3) Content-addressed `ClaimCertificate` (`claim-certificate-sha256-v1`, §12.5).**
+`ClaimCertificate` (`kind` `"claimCertificate"`, `scheme` `"claim-certificate-sha256-v1"`) pairs a
+verified `ClaimTree` with its cited `ClaimSource` records (unique and sorted ascending ordinally by
+`factId`), derived `minSourceMethodRung` and `maxClaimRung`, and `certificateId` computed as `"sha256:"`
+plus the SHA-256 hex digest of §4.1's UTF-16 length-prefixed frame over
+`["claim-certificate-sha256-v1", canonicalJson(claim), canonicalJson(sources), minSourceMethodRung,
+maxClaimRung]`. Framing with `27:claim-certificate-sha256-v1` separates certificate digests from
+observed `Fact` (`4:fact`) and `ModelledFact` (`13:modelled-fact`) ids by construction.
+
+**(4) Additive revision and corpus.** Revision 1.7 of version 1 (§8). `wireVersion` stays `1`, all 217
+pre-1.7 vectors keep their exact bytes and digests, `schemas/v1/` adds `claim-tree.schema.json` and
+`claim-certificate.schema.json`, and `wire-fixtures/claims/` adds 32 vectors (2 `round-trip`, 10 `hash`,
+1 `accept`, 14 semantic `ClaimRefusal` `reject` vectors covering `E1`, `E2`, `E3`, `E6`, `E7` and
+`epistemicOverclaim`, and 5 structural/digest `reject` vectors), moving the corpus from 217 to 249
+vectors with 23 relations.

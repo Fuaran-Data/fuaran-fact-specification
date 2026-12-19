@@ -23,6 +23,7 @@ history/        L1 append-only, L2 inside a history, L3 supersession shape
 view/           L4 as-of visibility
 status/         forecastness and freshness, derived
 modelled-fact/  domain-separated ModelledFact documents, provenance, uncertainty and cross-type refusals
+claims/         EpistemicRung 6-tuple ClaimTree, ClaimCertificate (claim-certificate-sha256-v1) and ClaimRefusal (E1, E2, E3, E6, E7, epistemicOverclaim) vectors
 ```
 
 **Counts are not written here.** The manifest is the enumeration.

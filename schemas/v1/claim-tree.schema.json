@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "claim-tree.schema.json",
+  "title": "ClaimTree (§12.3)",
+  "type": "object",
+  "required": ["kind", "wireVersion", "claimId", "root"],
+  "properties": {
+    "kind": { "const": "claimTree" },
+    "wireVersion": { "$ref": "common.schema.json#/$defs/wireVersion" },
+    "claimId": { "$ref": "common.schema.json#/$defs/definitionId" },
+    "root": { "$ref": "#/$defs/claimNode" }
+  },
+  "$defs": {
+    "epistemicRung": {
+      "type": "string",
+      "enum": ["observation", "comparison", "association", "quasiExperimental", "causal"]
+    },
+    "claimVerbClass": {
+      "type": "string",
+      "enum": [
+        "observed",
+        "compared",
+        "associated",
+        "attributedQuasiExperimental",
+        "caused",
+        "drove",
+        "lifted"
+      ]
+    },
+    "windowCompleteness": {
+      "type": "string",
+      "enum": ["complete", "partialWtd", "partialMtd", "partialQtd", "partialYtd"]
+    },
+    "temporalWindow": {
+      "type": "object",
+      "required": ["period", "completeness"],
+      "properties": {
+        "period": { "$ref": "temporal-extent.schema.json" },
+        "completeness": { "$ref": "#/$defs/windowCompleteness" }
+      }
+    },
+    "rollUpAxisLaw": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "enum": ["additive", "nonAdditive"] }
+      ]
+    },
+    "claimRollUpLaw": {
+      "type": "object",
+      "required": ["acrossSubjects", "overTime"],
+      "properties": {
+        "acrossSubjects": { "$ref": "#/$defs/rollUpAxisLaw" },
+        "overTime": { "$ref": "#/$defs/rollUpAxisLaw" }
+      }
+    },
+    "claimBinding": {
+      "type": "object",
+      "required": ["subject", "metric", "temporalWindow", "unit", "rollUpLaw", "epistemicRung"],
+      "properties": {
+        "subject": { "$ref": "subject-ref.schema.json" },
+        "metric": { "$ref": "common.schema.json#/$defs/metricId" },
+        "temporalWindow": { "$ref": "#/$defs/temporalWindow" },
+        "unit": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+        "rollUpLaw": { "$ref": "#/$defs/claimRollUpLaw" },
+        "epistemicRung": { "$ref": "#/$defs/epistemicRung" }
+      }
+    },
+    "claimQualifier": {
+      "type": "string",
+      "enum": ["partialWindow", "fxConverted", "weighted"]
+    },
+    "renderedSign": {
+      "type": "string",
+      "enum": ["unsigned", "explicitPlus", "minus", "accountingParens"]
+    },
+    "comparisonScale": {
+      "type": "string",
+      "enum": ["absoluteDifference", "relativePercent", "percentagePoints", "basisPoints"]
+    },
+    "comparisonDirection": {
+      "type": "string",
+      "enum": ["increase", "decrease", "unchanged"]
+    },
+    "aggregationAxis": {
+      "type": "string",
+      "enum": ["acrossSubjects", "overTime"]
+    },
+    "pointForm": {
+      "type": "object",
+      "required": ["kind", "sourceFactId", "statedValue", "renderedSign"],
+      "properties": {
+        "kind": { "const": "point" },
+        "sourceFactId": { "$ref": "common.schema.json#/$defs/factId" },
+        "statedValue": { "$ref": "common.schema.json#/$defs/decimal" },
+        "renderedSign": { "$ref": "#/$defs/renderedSign" }
+      }
+    },
+    "comparisonForm": {
+      "type": "object",
+      "required": [
+        "kind",
+        "focalFactId",
+        "baselineFactId",
+        "baselineSubject",
+        "baselineWindow",
+        "comparisonScale",
+        "direction",
+        "statedDelta",
+        "renderedSign"
+      ],
+      "properties": {
+        "kind": { "const": "comparison" },
+        "focalFactId": { "$ref": "common.schema.json#/$defs/factId" },
+        "baselineFactId": { "$ref": "common.schema.json#/$defs/factId" },
+        "baselineSubject": { "$ref": "subject-ref.schema.json" },
+        "baselineWindow": { "$ref": "#/$defs/temporalWindow" },
+        "comparisonScale": { "$ref": "#/$defs/comparisonScale" },
+        "direction": { "$ref": "#/$defs/comparisonDirection" },
+        "statedDelta": { "$ref": "common.schema.json#/$defs/decimal" },
+        "renderedSign": { "$ref": "#/$defs/renderedSign" }
+      }
+    },
+    "aggregationForm": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "axis",
+            "operator",
+            "operandFactIds",
+            "weights",
+            "statedValue",
+            "renderedSign"
+          ],
+          "properties": {
+            "kind": { "const": "aggregation" },
+            "axis": { "$ref": "#/$defs/aggregationAxis" },
+            "operator": { "type": "string", "enum": ["unweightedSum", "unweightedMean"] },
+            "operandFactIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "common.schema.json#/$defs/factId" }
+            },
+            "weights": { "type": "null" },
+            "statedValue": { "$ref": "common.schema.json#/$defs/decimal" },
+            "renderedSign": { "$ref": "#/$defs/renderedSign" }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "axis",
+            "operator",
+            "operandFactIds",
+            "weights",
+            "statedValue",
+            "renderedSign"
+          ],
+          "properties": {
+            "kind": { "const": "aggregation" },
+            "axis": { "$ref": "#/$defs/aggregationAxis" },
+            "operator": { "const": "denominatorWeighted" },
+            "operandFactIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "common.schema.json#/$defs/factId" }
+            },
+            "weights": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "common.schema.json#/$defs/decimal" }
+            },
+            "statedValue": { "$ref": "common.schema.json#/$defs/decimal" },
+            "renderedSign": { "$ref": "#/$defs/renderedSign" }
+          }
+        }
+      ]
+    },
+    "compositeForm": {
+      "type": "object",
+      "required": ["kind", "children"],
+      "properties": {
+        "kind": { "const": "composite" },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/claimNode" }
+        }
+      }
+    },
+    "claimForm": {
+      "oneOf": [
+        { "$ref": "#/$defs/pointForm" },
+        { "$ref": "#/$defs/comparisonForm" },
+        { "$ref": "#/$defs/aggregationForm" },
+        { "$ref": "#/$defs/compositeForm" }
+      ]
+    },
+    "claimNode": {
+      "type": "object",
+      "required": ["binding", "verbClass", "qualifiers", "form"],
+      "properties": {
+        "binding": { "$ref": "#/$defs/claimBinding" },
+        "verbClass": { "$ref": "#/$defs/claimVerbClass" },
+        "qualifiers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/claimQualifier" }
+        },
+        "form": { "$ref": "#/$defs/claimForm" }
+      }
+    }
+  }
+}

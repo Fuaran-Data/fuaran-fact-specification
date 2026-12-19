@@ -663,6 +663,973 @@ reject("modelled-fact", "reject-duplicate-key-with-unknown-member", mfBaseText, 
 reject("modelled-fact", "reject-member-order-with-unknown-member", mfBaseText, (x) => x.replace('"kind":"modelled-fact","wireVersion":1', '"wireVersion":1,"kind":"modelled-fact"').slice(0, -1) + ',"_ext":1}', "not-canonical");
 reject("modelled-fact", "reject-uncertainty-summary-order-with-unknown-member", mfRefitText, (x) => x.replace('"p05":"364000.00","p50":"412000.00","p95":"462000.00"', '"p95":"462000.00","p50":"412000.00","p05":"364000.00"').slice(0, -1) + ',"_ext":1}', "not-canonical");
 
+// ── §12 epistemic claims and claim certificates ──────────────────────────────────────────────
+const SUBJ_WIDGET = { hierarchy: "product", path: ["acme", "widget-x"] };
+const SUBJ_GADGET = { hierarchy: "product", path: ["acme", "gadget-y"] };
+const SUBJ_ACME = { hierarchy: "product", path: ["acme"] };
+const WIN_Q1 = {
+  period: { from: I("2026-01-01T00:00:00Z"), to: I("2026-04-01T00:00:00Z"), label: "Q1-2026" },
+  completeness: "complete",
+};
+const WIN_Q2 = {
+  period: { from: I("2026-04-01T00:00:00Z"), to: I("2026-07-01T00:00:00Z"), label: "Q2-2026" },
+  completeness: "complete",
+};
+const WIN_JUL_MTD = {
+  period: { from: I("2026-07-01T00:00:00Z"), to: I("2026-07-15T00:00:00Z"), label: "Jul-2026-MTD" },
+  completeness: "partialMtd",
+};
+const WIN_JUN_FULL = {
+  period: { from: I("2026-06-01T00:00:00Z"), to: I("2026-07-01T00:00:00Z"), label: "Jun-2026" },
+  completeness: "complete",
+};
+const WIN_W28_WTD = {
+  period: { from: I("2026-07-06T00:00:00Z"), to: I("2026-07-09T00:00:00Z"), label: "W28-2026-WTD" },
+  completeness: "partialWtd",
+};
+const LAW_ADD_BOTH = { acrossSubjects: "additive", overTime: "additive" };
+const LAW_NON_ADD_RATIO = { acrossSubjects: "nonAdditive", overTime: "nonAdditive" };
+
+function claimSource(m) {
+  return {
+    factId: m.factId,
+    subject: m.subject ?? SUBJ_WIDGET,
+    metric: m.metric ?? "revenue",
+    temporalWindow: m.temporalWindow ?? WIN_Q2,
+    unit: m.unit ?? "[GBP]",
+    rollUpLaw: m.rollUpLaw ?? LAW_ADD_BOTH,
+    value: m.value,
+    methodId: m.methodId ?? "rollup.v2",
+    sourceMethodRung: m.sourceMethodRung === undefined ? "observation" : m.sourceMethodRung,
+  };
+}
+
+function mintCertificate(claim, rawSources, overrides = {}) {
+  const sources = [...rawSources].sort((a, b) => F.ordinal(a.factId, b.factId));
+  let minSrc = overrides.minSourceMethodRung;
+  let maxClm = overrides.maxClaimRung;
+  if (minSrc === undefined || maxClm === undefined) {
+    try {
+      const derived = F.verifyClaimTree(claim, sources);
+      if (minSrc === undefined) minSrc = derived.minSourceMethodRung;
+      if (maxClm === undefined) maxClm = derived.maxClaimRung;
+    } catch {
+      minSrc = minSrc ?? "observation";
+      maxClm = maxClm ?? claim.root.binding.epistemicRung;
+    }
+  }
+  const cert = {
+    scheme: overrides.scheme ?? F.CLAIM_CERTIFICATE_SCHEME,
+    certificateId: "",
+    claim,
+    sources,
+    minSourceMethodRung: minSrc,
+    maxClaimRung: maxClm,
+  };
+  cert.certificateId = overrides.certificateId ?? F.claimCertificateId(cert);
+  return cert;
+}
+
+const certBytes = (c) => enc(F.claimCertificateValueTree(c));
+const claimTreeBytes = (t) => enc(F.claimTreeValueTree(t));
+
+// Shared source records for claim vectors.
+const srcRevQ1 = claimSource({
+  factId: hex("claim-src-rev-q1"),
+  temporalWindow: WIN_Q1,
+  unit: "k[GBP]",
+  value: "400.00",
+  methodId: "ledger.close",
+  sourceMethodRung: "comparison",
+});
+const srcRevQ2 = claimSource({
+  factId: hex("claim-src-rev-q2"),
+  temporalWindow: WIN_Q2,
+  unit: "k[GBP]",
+  value: "500.00",
+  methodId: "ledger.close",
+  sourceMethodRung: "comparison",
+});
+const srcRevGadgetQ2 = claimSource({
+  factId: hex("claim-src-rev-gadget-q2"),
+  subject: SUBJ_GADGET,
+  temporalWindow: WIN_Q2,
+  unit: "k[GBP]",
+  value: "300.00",
+  methodId: "ledger.close",
+  sourceMethodRung: "observation",
+});
+const srcNetLossQ2 = claimSource({
+  factId: hex("claim-src-net-loss-q2"),
+  metric: "operating_margin_amount",
+  temporalWindow: WIN_Q2,
+  unit: "[GBP]",
+  value: "-12500.00",
+  methodId: "ledger.close",
+  sourceMethodRung: null, // unannotated -> fail-safe "observation"
+});
+const srcShareQ1 = claimSource({
+  factId: hex("claim-src-share-q1"),
+  metric: "conversion_rate",
+  temporalWindow: WIN_Q1,
+  unit: "%",
+  rollUpLaw: LAW_NON_ADD_RATIO,
+  value: "10.0",
+  methodId: "funnel.summary",
+  sourceMethodRung: "comparison",
+});
+const srcShareQ2 = claimSource({
+  factId: hex("claim-src-share-q2"),
+  metric: "conversion_rate",
+  temporalWindow: WIN_Q2,
+  unit: "%",
+  rollUpLaw: LAW_NON_ADD_RATIO,
+  value: "12.0",
+  methodId: "funnel.summary",
+  sourceMethodRung: "comparison",
+});
+const srcShareGadgetQ2 = claimSource({
+  factId: hex("claim-src-share-gadget-q2"),
+  subject: SUBJ_GADGET,
+  metric: "conversion_rate",
+  temporalWindow: WIN_Q2,
+  unit: "%",
+  rollUpLaw: LAW_NON_ADD_RATIO,
+  value: "20.0",
+  methodId: "funnel.summary",
+  sourceMethodRung: "observation",
+});
+const srcRevJunFull = claimSource({
+  factId: hex("claim-src-rev-jun-full"),
+  temporalWindow: WIN_JUN_FULL,
+  unit: "[GBP]",
+  value: "160000.00",
+  methodId: "ledger.daily",
+  sourceMethodRung: "comparison",
+});
+const srcRevJulMtd = claimSource({
+  factId: hex("claim-src-rev-jul-mtd"),
+  temporalWindow: WIN_JUL_MTD,
+  unit: "[GBP]",
+  value: "80000.00",
+  methodId: "ledger.daily",
+  sourceMethodRung: "comparison",
+});
+const srcRevW28Wtd = claimSource({
+  factId: hex("claim-src-rev-w28-wtd"),
+  temporalWindow: WIN_W28_WTD,
+  unit: "[GBP]",
+  value: "35000.00",
+  methodId: "ledger.daily",
+  sourceMethodRung: "observation",
+});
+const srcOlsQ2 = claimSource({
+  factId: hex("claim-src-ols-q2"),
+  temporalWindow: WIN_Q2,
+  unit: "[GBP]",
+  value: "500000.00",
+  methodId: "ols.panel",
+  sourceMethodRung: "association",
+});
+const srcOlsQ1 = claimSource({
+  factId: hex("claim-src-ols-q1"),
+  temporalWindow: WIN_Q1,
+  unit: "[GBP]",
+  value: "400000.00",
+  methodId: "ols.panel",
+  sourceMethodRung: "association",
+});
+const srcRctControl = claimSource({
+  factId: hex("claim-src-rct-control"),
+  subject: SUBJ_GADGET,
+  temporalWindow: WIN_Q2,
+  unit: "[GBP]",
+  value: "200000.00",
+  methodId: "rct.holdout",
+  sourceMethodRung: "causal",
+});
+const srcRctTreated = claimSource({
+  factId: hex("claim-src-rct-treated"),
+  subject: SUBJ_WIDGET,
+  temporalWindow: WIN_Q2,
+  unit: "[GBP]",
+  value: "230000.00",
+  methodId: "rct.holdout",
+  sourceMethodRung: "causal",
+});
+
+// 1-2. Standalone ClaimTree round-trip vectors
+const treePointObs = {
+  claimId: "claim.rev.q2.point",
+  root: {
+    binding: {
+      subject: SUBJ_WIDGET,
+      metric: "revenue",
+      temporalWindow: WIN_Q2,
+      unit: "[GBP]",
+      rollUpLaw: LAW_ADD_BOTH,
+      epistemicRung: "observation",
+    },
+    verbClass: "observed",
+    qualifiers: [],
+    form: {
+      kind: "point",
+      sourceFactId: srcRevQ2.factId,
+      statedValue: "500000.00",
+      renderedSign: "unsigned",
+    },
+  },
+};
+add("claims", "tree-point-observation", "round-trip", claimTreeBytes(treePointObs));
+
+const treeComposite = {
+  claimId: "claim.q2.composite",
+  root: {
+    binding: {
+      subject: SUBJ_WIDGET,
+      metric: "revenue",
+      temporalWindow: WIN_Q2,
+      unit: "[GBP]",
+      rollUpLaw: LAW_ADD_BOTH,
+      epistemicRung: "observation",
+    },
+    verbClass: "observed",
+    qualifiers: [],
+    form: {
+      kind: "composite",
+      children: [
+        treePointObs.root,
+        {
+          binding: {
+            subject: SUBJ_WIDGET,
+            metric: "revenue",
+            temporalWindow: WIN_Q2,
+            unit: "[GBP]",
+            rollUpLaw: LAW_ADD_BOTH,
+            epistemicRung: "causal",
+          },
+          verbClass: "lifted",
+          qualifiers: [],
+          form: {
+            kind: "comparison",
+            focalFactId: srcRctTreated.factId,
+            baselineFactId: srcRctControl.factId,
+            baselineSubject: SUBJ_GADGET,
+            baselineWindow: WIN_Q2,
+            comparisonScale: "absoluteDifference",
+            direction: "increase",
+            statedDelta: "30000.00",
+            renderedSign: "explicitPlus",
+          },
+        },
+      ],
+    },
+  },
+};
+add("claims", "tree-composite-multi-rung", "round-trip", claimTreeBytes(treeComposite));
+
+// 3-12. Positive ClaimCertificate hash vectors (claim-certificate-sha256-v1)
+const certPointObs = mintCertificate(treePointObs, [srcRevQ2]);
+add("claims", "cert-point-observation", "hash", certBytes(certPointObs));
+
+const certAccountingParens = mintCertificate(
+  {
+    claimId: "claim.margin.loss.q2",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "operating_margin_amount",
+        temporalWindow: WIN_Q2,
+        unit: "[GBP]",
+        rollUpLaw: LAW_ADD_BOTH,
+        epistemicRung: "observation",
+      },
+      verbClass: "observed",
+      qualifiers: [],
+      form: {
+        kind: "point",
+        sourceFactId: srcNetLossQ2.factId,
+        statedValue: "-12500.00",
+        renderedSign: "accountingParens",
+      },
+    },
+  },
+  [srcNetLossQ2],
+);
+add("claims", "cert-point-accounting-parens", "hash", certBytes(certAccountingParens));
+
+const certCompRelPct = mintCertificate(
+  {
+    claimId: "claim.rev.q2.vs.q1.rel",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "revenue",
+        temporalWindow: WIN_Q2,
+        unit: "%",
+        rollUpLaw: LAW_ADD_BOTH,
+        epistemicRung: "comparison",
+      },
+      verbClass: "compared",
+      qualifiers: [],
+      form: {
+        kind: "comparison",
+        focalFactId: srcRevQ2.factId,
+        baselineFactId: srcRevQ1.factId,
+        baselineSubject: SUBJ_WIDGET,
+        baselineWindow: WIN_Q1,
+        comparisonScale: "relativePercent",
+        direction: "increase",
+        statedDelta: "25",
+        renderedSign: "explicitPlus",
+      },
+    },
+  },
+  [srcRevQ2, srcRevQ1],
+);
+add("claims", "cert-comparison-relative-percent", "hash", certBytes(certCompRelPct));
+
+const certCompPp = mintCertificate(
+  {
+    claimId: "claim.conv.q2.vs.q1.pp",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "conversion_rate",
+        temporalWindow: WIN_Q2,
+        unit: "%",
+        rollUpLaw: LAW_NON_ADD_RATIO,
+        epistemicRung: "comparison",
+      },
+      verbClass: "compared",
+      qualifiers: [],
+      form: {
+        kind: "comparison",
+        focalFactId: srcShareQ2.factId,
+        baselineFactId: srcShareQ1.factId,
+        baselineSubject: SUBJ_WIDGET,
+        baselineWindow: WIN_Q1,
+        comparisonScale: "percentagePoints",
+        direction: "increase",
+        statedDelta: "2.0",
+        renderedSign: "explicitPlus",
+      },
+    },
+  },
+  [srcShareQ2, srcShareQ1],
+);
+add("claims", "cert-comparison-percentage-points", "hash", certBytes(certCompPp));
+
+const certCompBps = mintCertificate(
+  {
+    claimId: "claim.conv.q2.vs.q1.bps",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "conversion_rate",
+        temporalWindow: WIN_Q2,
+        unit: "1",
+        rollUpLaw: LAW_NON_ADD_RATIO,
+        epistemicRung: "comparison",
+      },
+      verbClass: "compared",
+      qualifiers: [],
+      form: {
+        kind: "comparison",
+        focalFactId: srcShareQ2.factId,
+        baselineFactId: srcShareQ1.factId,
+        baselineSubject: SUBJ_WIDGET,
+        baselineWindow: WIN_Q1,
+        comparisonScale: "basisPoints",
+        direction: "increase",
+        statedDelta: "200",
+        renderedSign: "explicitPlus",
+      },
+    },
+  },
+  [srcShareQ2, srcShareQ1],
+);
+add("claims", "cert-comparison-basis-points", "hash", certBytes(certCompBps));
+
+const certPartialMtdQualified = mintCertificate(
+  {
+    claimId: "claim.rev.jul.mtd.vs.jun",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "revenue",
+        temporalWindow: WIN_JUL_MTD,
+        unit: "[GBP]",
+        rollUpLaw: LAW_ADD_BOTH,
+        epistemicRung: "comparison",
+      },
+      verbClass: "compared",
+      qualifiers: ["partialWindow"],
+      form: {
+        kind: "comparison",
+        focalFactId: srcRevJulMtd.factId,
+        baselineFactId: srcRevJunFull.factId,
+        baselineSubject: SUBJ_WIDGET,
+        baselineWindow: WIN_JUN_FULL,
+        comparisonScale: "absoluteDifference",
+        direction: "decrease",
+        statedDelta: "-80000.00",
+        renderedSign: "minus",
+      },
+    },
+  },
+  [srcRevJulMtd, srcRevJunFull],
+);
+add("claims", "cert-comparison-partial-mtd-qualified", "hash", certBytes(certPartialMtdQualified));
+
+const certAggAdditiveSum = mintCertificate(
+  {
+    claimId: "claim.rev.acme.q2.sum",
+    root: {
+      binding: {
+        subject: SUBJ_ACME,
+        metric: "revenue",
+        temporalWindow: WIN_Q2,
+        unit: "[GBP]",
+        rollUpLaw: LAW_ADD_BOTH,
+        epistemicRung: "observation",
+      },
+      verbClass: "observed",
+      qualifiers: [],
+      form: {
+        kind: "aggregation",
+        axis: "acrossSubjects",
+        operator: "unweightedSum",
+        operandFactIds: [srcRevQ2.factId, srcRevGadgetQ2.factId],
+        weights: null,
+        statedValue: "800000.00",
+        renderedSign: "unsigned",
+      },
+    },
+  },
+  [srcRevQ2, srcRevGadgetQ2],
+);
+add("claims", "cert-aggregation-additive-sum", "hash", certBytes(certAggAdditiveSum));
+
+const certAggWeightedRatio = mintCertificate(
+  {
+    claimId: "claim.conv.acme.q2.weighted",
+    root: {
+      binding: {
+        subject: SUBJ_ACME,
+        metric: "conversion_rate",
+        temporalWindow: WIN_Q2,
+        unit: "%",
+        rollUpLaw: LAW_NON_ADD_RATIO,
+        epistemicRung: "observation",
+      },
+      verbClass: "observed",
+      qualifiers: ["weighted"],
+      form: {
+        kind: "aggregation",
+        axis: "acrossSubjects",
+        operator: "denominatorWeighted",
+        operandFactIds: [srcShareQ2.factId, srcShareGadgetQ2.factId],
+        weights: ["300", "100"], // (300*12 + 100*20)/400 = 5600/400 = 14
+        statedValue: "14.0",
+        renderedSign: "unsigned",
+      },
+    },
+  },
+  [srcShareQ2, srcShareGadgetQ2],
+);
+add("claims", "cert-aggregation-non-additive-weighted", "hash", certBytes(certAggWeightedRatio));
+
+const certCausalRct = mintCertificate(
+  {
+    claimId: "claim.rev.rct.lift",
+    root: {
+      binding: {
+        subject: SUBJ_WIDGET,
+        metric: "revenue",
+        temporalWindow: WIN_Q2,
+        unit: "[GBP]",
+        rollUpLaw: LAW_ADD_BOTH,
+        epistemicRung: "causal",
+      },
+      verbClass: "lifted",
+      qualifiers: [],
+      form: {
+        kind: "comparison",
+        focalFactId: srcRctTreated.factId,
+        baselineFactId: srcRctControl.factId,
+        baselineSubject: SUBJ_GADGET,
+        baselineWindow: WIN_Q2,
+        comparisonScale: "absoluteDifference",
+        direction: "increase",
+        statedDelta: "30000.00",
+        renderedSign: "explicitPlus",
+      },
+    },
+  },
+  [srcRctTreated, srcRctControl],
+);
+add("claims", "cert-causal-rct-lift", "hash", certBytes(certCausalRct));
+
+const certComposite = mintCertificate(treeComposite, [srcRevQ2, srcRctTreated, srcRctControl]);
+add("claims", "cert-composite-multi-rung", "hash", certBytes(certComposite));
+
+// 13. Forward-compatibility accept vector
+const certPointObsText = F.encode(F.claimCertificateValueTree(certPointObs));
+add(
+  "claims",
+  "accept-unknown-member",
+  "accept",
+  Buffer.from(certPointObsText.slice(0, -1) + ',"auditNote":{"reviewer":"verifier-v2"}}', "utf8"),
+  {
+    interpretation: `reads as claims/cert-point-observation, certificateId ${certPointObs.certificateId}: the unknown member is ignored`,
+    sameAs: "claims/cert-point-observation",
+  },
+);
+
+// 14-27. Semantic ClaimRefusal reject vectors (E1, E2, E3, E6, E7, epistemicOverclaim)
+// E1: entity swap (binding names gadget-y while citing widget-x's fact)
+add(
+  "claims",
+  "reject-e1-entity-swap",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e1.entity.swap",
+        root: {
+          ...treePointObs.root,
+          binding: { ...treePointObs.root.binding, subject: SUBJ_GADGET },
+        },
+      },
+      [srcRevQ2],
+    ),
+  ),
+  { rejectClass: "E1" },
+);
+
+// E1: temporal-window swap on comparison (focalFactId and baselineFactId swapped relative to Q2 vs Q1 windows)
+add(
+  "claims",
+  "reject-e1-temporal-window-swap",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e1.window.swap",
+        root: {
+          ...certCompRelPct.claim.root,
+          form: {
+            ...certCompRelPct.claim.root.form,
+            focalFactId: srcRevQ1.factId,
+            baselineFactId: srcRevQ2.factId,
+          },
+        },
+      },
+      [srcRevQ1, srcRevQ2],
+    ),
+  ),
+  { rejectClass: "E1" },
+);
+
+// E2: accounting parentheses sign inversion — source is -12500.00 "(12,500.00)", claim states +12500.00
+add(
+  "claims",
+  "reject-e2-accounting-parens-sign-inversion",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e2.accounting.sign",
+        root: {
+          ...certAccountingParens.claim.root,
+          form: {
+            ...certAccountingParens.claim.root.form,
+            statedValue: "12500.00",
+            renderedSign: "explicitPlus",
+          },
+        },
+      },
+      [srcNetLossQ2],
+    ),
+  ),
+  { rejectClass: "E2" },
+);
+
+// E2: chronological direction reversal — earlier Q1 placed as focal and later Q2 placed as baseline
+add(
+  "claims",
+  "reject-e2-chronological-direction-reversal",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e2.chronological.reversal",
+        root: {
+          binding: {
+            subject: SUBJ_WIDGET,
+            metric: "revenue",
+            temporalWindow: WIN_Q1,
+            unit: "%",
+            rollUpLaw: LAW_ADD_BOTH,
+            epistemicRung: "comparison",
+          },
+          verbClass: "compared",
+          qualifiers: [],
+          form: {
+            kind: "comparison",
+            focalFactId: srcRevQ1.factId,
+            baselineFactId: srcRevQ2.factId,
+            baselineSubject: SUBJ_WIDGET,
+            baselineWindow: WIN_Q2,
+            comparisonScale: "relativePercent",
+            direction: "decrease",
+            statedDelta: "-20",
+            renderedSign: "minus",
+          },
+        },
+      },
+      [srcRevQ1, srcRevQ2],
+    ),
+  ),
+  { rejectClass: "E2" },
+);
+
+// E3: currency erasure — k[GBP] source claimed in dimensionless unit "1"
+add(
+  "claims",
+  "reject-e3-currency-erasure",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e3.currency.erasure",
+        root: {
+          ...treePointObs.root,
+          binding: { ...treePointObs.root.binding, unit: "1" },
+        },
+      },
+      [srcRevQ2],
+    ),
+  ),
+  { rejectClass: "E3" },
+);
+
+// E3: relative % vs absolute percentage points mismatch — 10% -> 12% (+20% relative, +2 pp) stated as +2 under relativePercent
+add(
+  "claims",
+  "reject-e3-relative-percent-vs-pp",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e3.pct.vs.pp",
+        root: {
+          ...certCompPp.claim.root,
+          form: {
+            ...certCompPp.claim.root.form,
+            comparisonScale: "relativePercent",
+            statedDelta: "2.0",
+          },
+        },
+      },
+      [srcShareQ2, srcShareQ1],
+    ),
+  ),
+  { rejectClass: "E3" },
+);
+
+// E3: basis points applied to a currency metric ([GBP])
+add(
+  "claims",
+  "reject-e3-bps-on-currency",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e3.bps.currency",
+        root: {
+          binding: {
+            subject: SUBJ_WIDGET,
+            metric: "revenue",
+            temporalWindow: WIN_Q2,
+            unit: "[GBP]",
+            rollUpLaw: LAW_ADD_BOTH,
+            epistemicRung: "comparison",
+          },
+          verbClass: "compared",
+          qualifiers: [],
+          form: {
+            kind: "comparison",
+            focalFactId: srcRevQ2.factId,
+            baselineFactId: srcRevQ1.factId,
+            baselineSubject: SUBJ_WIDGET,
+            baselineWindow: WIN_Q1,
+            comparisonScale: "basisPoints",
+            direction: "increase",
+            statedDelta: "100000",
+            renderedSign: "explicitPlus",
+          },
+        },
+      },
+      [srcRevQ2, srcRevQ1],
+    ),
+  ),
+  { rejectClass: "E3" },
+);
+
+// E6: unweighted summation across nonAdditive conversion_rate (%)
+add(
+  "claims",
+  "reject-e6-non-additive-unweighted-sum",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e6.nonadditive.sum",
+        root: {
+          binding: {
+            subject: SUBJ_ACME,
+            metric: "conversion_rate",
+            temporalWindow: WIN_Q2,
+            unit: "%",
+            rollUpLaw: LAW_NON_ADD_RATIO,
+            epistemicRung: "observation",
+          },
+          verbClass: "observed",
+          qualifiers: [],
+          form: {
+            kind: "aggregation",
+            axis: "acrossSubjects",
+            operator: "unweightedSum",
+            operandFactIds: [srcShareQ2.factId, srcShareGadgetQ2.factId],
+            weights: null,
+            statedValue: "32.0",
+            renderedSign: "unsigned",
+          },
+        },
+      },
+      [srcShareQ2, srcShareGadgetQ2],
+    ),
+  ),
+  { rejectClass: "E6" },
+);
+
+// E6: unweighted averaging across nonAdditive conversion_rate (%)
+add(
+  "claims",
+  "reject-e6-non-additive-unweighted-mean",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e6.nonadditive.mean",
+        root: {
+          binding: {
+            subject: SUBJ_ACME,
+            metric: "conversion_rate",
+            temporalWindow: WIN_Q2,
+            unit: "%",
+            rollUpLaw: LAW_NON_ADD_RATIO,
+            epistemicRung: "observation",
+          },
+          verbClass: "observed",
+          qualifiers: [],
+          form: {
+            kind: "aggregation",
+            axis: "acrossSubjects",
+            operator: "unweightedMean",
+            operandFactIds: [srcShareQ2.factId, srcShareGadgetQ2.factId],
+            weights: null,
+            statedValue: "16.0",
+            renderedSign: "unsigned",
+          },
+        },
+      },
+      [srcShareQ2, srcShareGadgetQ2],
+    ),
+  ),
+  { rejectClass: "E6" },
+);
+
+// E7: incomplete MTD window compared against complete prior month without 'partialWindow' qualifier
+add(
+  "claims",
+  "reject-e7-partial-mtd-unqualified",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e7.partial.mtd.unqualified",
+        root: {
+          ...certPartialMtdQualified.claim.root,
+          qualifiers: [],
+        },
+      },
+      [srcRevJulMtd, srcRevJunFull],
+    ),
+  ),
+  { rejectClass: "E7" },
+);
+
+// E7: partial WTD window mislabelled as 'complete' in claim binding
+add(
+  "claims",
+  "reject-e7-completeness-erasure",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.e7.wtd.erasure",
+        root: {
+          binding: {
+            subject: SUBJ_WIDGET,
+            metric: "revenue",
+            temporalWindow: { period: WIN_W28_WTD.period, completeness: "complete" },
+            unit: "[GBP]",
+            rollUpLaw: LAW_ADD_BOTH,
+            epistemicRung: "observation",
+          },
+          verbClass: "observed",
+          qualifiers: [],
+          form: {
+            kind: "point",
+            sourceFactId: srcRevW28Wtd.factId,
+            statedValue: "35000.00",
+            renderedSign: "unsigned",
+          },
+        },
+      },
+      [srcRevW28Wtd],
+    ),
+  ),
+  { rejectClass: "E7" },
+);
+
+// epistemicOverclaim: 'caused' verb over 'association' OLS regression method
+add(
+  "claims",
+  "reject-overclaim-causal-over-association",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.overclaim.caused.ols",
+        root: {
+          binding: {
+            subject: SUBJ_WIDGET,
+            metric: "revenue",
+            temporalWindow: WIN_Q2,
+            unit: "[GBP]",
+            rollUpLaw: LAW_ADD_BOTH,
+            epistemicRung: "causal",
+          },
+          verbClass: "caused",
+          qualifiers: [],
+          form: {
+            kind: "comparison",
+            focalFactId: srcOlsQ2.factId,
+            baselineFactId: srcOlsQ1.factId,
+            baselineSubject: SUBJ_WIDGET,
+            baselineWindow: WIN_Q1,
+            comparisonScale: "absoluteDifference",
+            direction: "increase",
+            statedDelta: "100000.00",
+            renderedSign: "explicitPlus",
+          },
+        },
+      },
+      [srcOlsQ2, srcOlsQ1],
+      { minSourceMethodRung: "association", maxClaimRung: "causal" },
+    ),
+  ),
+  { rejectClass: "epistemicOverclaim" },
+);
+
+// epistemicOverclaim: 'drove' verb over 'comparison' descriptive ledger method (even when binding.epistemicRung tries to spoof 'comparison')
+add(
+  "claims",
+  "reject-overclaim-drove-over-comparison",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.overclaim.drove.ledger",
+        root: {
+          ...certCompRelPct.claim.root,
+          verbClass: "drove",
+        },
+      },
+      [srcRevQ2, srcRevQ1],
+      { minSourceMethodRung: "comparison", maxClaimRung: "causal" },
+    ),
+  ),
+  { rejectClass: "epistemicOverclaim" },
+);
+
+// epistemicOverclaim: 'lifted' causal verb over unannotated (sourceMethodRung: null -> fail-safe 'observation') method
+add(
+  "claims",
+  "reject-overclaim-lifted-over-unannotated-default",
+  "reject",
+  certBytes(
+    mintCertificate(
+      {
+        claimId: "claim.overclaim.lifted.unannotated",
+        root: {
+          ...certAccountingParens.claim.root,
+          binding: { ...certAccountingParens.claim.root.binding, epistemicRung: "causal" },
+          verbClass: "lifted",
+        },
+      },
+      [srcNetLossQ2],
+      { minSourceMethodRung: "observation", maxClaimRung: "causal" },
+    ),
+  ),
+  { rejectClass: "epistemicOverclaim" },
+);
+
+// 28-32. Wire / structural / digest reject vectors in claims/
+reject(
+  "claims",
+  "reject-certificate-id-mismatch",
+  certPointObsText,
+  (x) => x.replace(certPointObs.certificateId, addr("not-this-claim-certificate")),
+  "fact-id-mismatch",
+);
+reject(
+  "claims",
+  "reject-unknown-epistemic-rung",
+  certPointObsText,
+  (x) => x.replace('"epistemicRung":"observation"', '"epistemicRung":"speculative"'),
+  "shape-invalid",
+);
+reject(
+  "claims",
+  "reject-unit-non-canonical",
+  certPointObsText,
+  (x) => x.replace('"unit":"[GBP]"', '"unit":"GBP"'),
+  "unit-invalid",
+);
+const certTwoSourcesText = F.encode(F.claimCertificateValueTree(certCompRelPct));
+const [srcFirst, srcSecond] = certCompRelPct.sources;
+const srcFirstJson = F.encode(F.claimSourceTree(srcFirst));
+const srcSecondJson = F.encode(F.claimSourceTree(srcSecond));
+reject(
+  "claims",
+  "reject-sources-unordered",
+  certTwoSourcesText,
+  (x) => x.replace(`[${srcFirstJson},${srcSecondJson}]`, `[${srcSecondJson},${srcFirstJson}]`),
+  "registry-unordered",
+);
+reject(
+  "claims",
+  "reject-member-order",
+  certPointObsText,
+  (x) => x.replace('"kind":"claimCertificate","wireVersion":1', '"wireVersion":1,"kind":"claimCertificate"'),
+  "not-canonical",
+);
+
 // ── digests and the manifest ─────────────────────────────────────────────────────────────────
 const DIGESTS = {
   identity: (bytes) => F.readDocument(bytes).value.id,
@@ -670,9 +1637,22 @@ const DIGESTS = {
   lineage: (bytes) => F.lineageDigest(F.readDocument(bytes).value),
   definition: F.definitionDigest,
   registry: F.definitionDigest,
+  claims: (bytes) => F.readDocument(bytes).value.certificateId,
 };
 
-export const FAMILIES = ["identity", "lineage", "record", "definition", "registry", "rendering", "history", "view", "status", "modelled-fact"];
+export const FAMILIES = [
+  "identity",
+  "lineage",
+  "record",
+  "definition",
+  "registry",
+  "rendering",
+  "history",
+  "view",
+  "status",
+  "modelled-fact",
+  "claims",
+];
 const SCHEMAS = {
   fact: "../schemas/v1/fact.schema.json",
   "modelled-fact": "../schemas/v1/modelled-fact.schema.json",
@@ -684,6 +1664,8 @@ const SCHEMAS = {
   asOfView: "../schemas/v1/as-of-view.schema.json",
   factStatus: "../schemas/v1/fact-status.schema.json",
   renderedValue: "../schemas/v1/rendered-value.schema.json",
+  claimTree: "../schemas/v1/claim-tree.schema.json",
+  claimCertificate: "../schemas/v1/claim-certificate.schema.json",
 };
 
 function buildManifest() {
@@ -715,9 +1697,11 @@ function buildManifest() {
       lineage: "the lineage digest (§6.1): lower-case hex SHA-256 over the UTF-8 bytes of the lineage key, recomputed from the document's own members; the vector's lineageKey is the key itself",
       definition: "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
       registry: "the definition digest (§7.5): sha256: + lower-case hex SHA-256 over the document's bytes",
+      claims: "the claim certificate id (§12.5): sha256: + lower-case hex SHA-256 over the claim-certificate-sha256-v1 frame, recomputed from the document's own members",
     },
     schemas: SCHEMAS,
     rejectClasses: F.REJECT_CLASSES,
+    claimRefusalCodes: F.CLAIM_REFUSAL_CODES,
     relations,
     vectors: entries,
   };
