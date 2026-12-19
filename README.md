@@ -4,7 +4,8 @@ A language-neutral, versioned specification of the **Fact**: a verified assertio
 subject had a value over a period, as known at an instant, made by a stated method from stated inputs —
 and of the distinct **ModelledFact** document kind for published model outputs.
 It fixes the records, a canonical encoding, the **identity frames** any host reproduces byte for byte, the
-four laws a history of facts obeys, the metric and subject definitions a host needs to read a value, and
+four laws a history of facts obeys, the metric and subject definitions a host needs to read a value (with
+independent declarations for roll-up across subjects and over time), and
 the one rendering of a value every host shows and compares — with an executable conformance corpus a second implementation can certify against from the text
 alone.
 
@@ -20,7 +21,8 @@ LICENSE / NOTICE  Apache-2.0.
 ## Start here
 
 - **Implementing?** §3 (canonical encoding), then §4 (identity — this is where a host is most often
-  wrong; Appendix A is the checklist), then §5 for the Fact record, §6 for the laws and §11 for
+  wrong; Appendix A is the checklist), then §5 for the Fact record, §6 for the laws, §7 for metric and
+  subject definitions (`rollUp` across subjects and `temporalRollUp` over time), and §11 for
   ModelledFact.
 - **Computing an id only?** §4 is self-contained: the frame, the fields, the renderings, the value
   hash, and worked examples down to the bytes.

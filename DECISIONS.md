@@ -414,3 +414,71 @@ replaces `in` checks with `Object.hasOwn`, and pins negative schema checks in `-
 **(4) Additive revision.** Revision 1.5 of version 1 (§8). `wireVersion` stays `1`, every document valid
 under revision 1.4 remains valid and reads and hashes identically, and the corpus adds 8 negative
 `reject` vectors (5 in `record`, 3 in `modelled-fact`), moving from 196 to 204 vectors with 23 relations.
+
+## D7 — Revision 1.6: a metric definition states how it aggregates over time, independently of subject roll-up (Phase 62, 2026-12-19)
+
+In revisions 1.0–1.5, a `metricDefinition` (§7.1) carried one aggregation statement: member 12, `rollUp`
+(`additive` with a non-negative decimal `tolerance`, `nonAdditive`, or `null` for undeclared), which
+states only how a parent **subject's** value relates to its children's over the same period. Nothing in a
+metric definition spoke about time. A flow such as revenue sums across partitioning subjects and across
+disjoint periods, whereas a stock such as an inventory level or a headcount sums across partitioning
+subjects and does **not** sum across periods (a week's stock is not the sum of seven daily stocks). A host
+deriving a coarser period from finer periods had only `rollUp` to read, so reading `rollUp: additive` as
+leave to sum over time produced a wrong figure for any stock metric. **Premise checked at take:** revision
+1.5 (`D6`) defines 13 required members on `metricDefinition`, `schemas/v1/metric-definition.schema.json`
+and the 204-vector corpus carry no temporal aggregation field, §7.5 hashes the canonical UTF-8 bytes of a
+definition or registry document, and §3.1 rule 5 required every declared member to be present (`null` when
+absent).
+
+**(1) Shape: an independent optional member `temporalRollUp` (member 14, after `context`), omitted when
+undeclared, keeping `rollUp` closed.** `temporalRollUp` sits beside `rollUp` on `metricDefinition` rather
+than adding cases to `rollUp`:
+- *Orthogonality and closed `rollUp`.* Subject aggregation and temporal aggregation are independent axes
+  (all nine combinations of `{additive, nonAdditive, undeclared}` across the two members are valid,
+  including `rollUp: additive` with `temporalRollUp: nonAdditive` for a stock and `rollUp: nonAdditive`
+  with `temporalRollUp: additive` for a flow across overlapping subjects). Under §3.2 and §8, adding a new
+  `kind` to `rollUp` would break every existing reader (`kind-unknown`), whereas a new optional record
+  member is additive under §3.2's unknown-member rule.
+- *Omitted when undeclared (never `null`).* Because §7.5's definition digest is `sha256:` over the
+  document's canonical bytes, a 14th member written as `"temporalRollUp":null` when undeclared would move
+  the canonical bytes and definition digest of every existing `metricDefinition` and `metricRegistry` (as
+  D2 (5) noted) and rewrite every `renderedValue` carrying a metric. §3.1 rule 5 is therefore refined so a
+  member explicitly marked *omitted when undeclared* in its member table is omitted from the JSON object
+  when absent and refused (`shape-invalid`) if written as `null`, preserving a single canonical encoding
+  for the undeclared state while keeping every pre-1.6 document byte-for-byte and digest-identical.
+- *What an older reader does.* On a definition without `temporalRollUp`, a reader at revision 1.5 or
+  earlier reads, re-encodes and hashes the exact same bytes. On a definition carrying `temporalRollUp`, an
+  older reader ignores `temporalRollUp` as an unknown record member (§3.2), reads the remaining 13 members
+  without refusal, and re-encodes the 13-member definition without the temporal declaration. Because an
+  older reader does not see `temporalRollUp`, any host that sums finer periods into a coarser period must
+  adopt a revision-1.6 reader and consult `temporalRollUp` rather than `rollUp`.
+*Alternatives.* (a) Widen `rollUp` with new tagged cases: breaks every revision 1.0–1.5 reader with
+`kind-unknown` (§8) and forces a cross-product of subject and temporal cases. (b) Require member 14 to be
+present as `null` when undeclared: moves the bytes and `sha256:` digest of every existing definition and
+registry.
+
+**(2) Vocabulary: `{"kind":"additive"}`, `{"kind":"nonAdditive"}`, or omitted (undeclared); closing-value
+and mean rules left for a later revision.** `temporalRollUp` is a tagged shape (§3.2) with two cases:
+`additive` (a flow whose disjoint finer periods partitioning a coarser period sum to the coarser period's
+value, with no reconciliation `tolerance` parameter because no parent-vs-children tolerance check is
+defined here) and `nonAdditive` (stocks, balances, rates, ratios, quantiles and period averages, whose
+finer periods MUST NOT be summed). Omitting `temporalRollUp` means **undeclared**, which §7.1 states is
+never permission to sum over time; `rollUp` is never consulted for temporal aggregation. Specific
+non-additive temporal reducers — such as taking the closing value (`last`) or taking a period mean
+(`mean`) — are deliberately **not** declared in revision 1.6: no reader is specified to act on them, and
+acting on them requires period-completeness, carry-forward and duration- or denominator-weighting rules
+this specification does not state. Using a tagged shape rather than a bare string keeps `temporalRollUp`
+aligned with `staleness` and `rollUp`, refuses unknown future cases specifically with `kind-unknown`, and
+allows a future case to carry per-case fields without changing the member's outer JSON type.
+
+**(3) `RefusalClass` stays closed at 22 codes (§3.6).** Existing classes cover every invalid form:
+`kind-unknown` for an unknown `temporalRollUp.kind`; `shape-invalid` for `"temporalRollUp":null`, a
+non-object value, or an object missing a string `kind`; and `not-canonical` when `temporalRollUp` appears
+out of declaration order (before `context`), with or without an unknown extension member.
+
+**(4) Additive revision and corpus.** Revision 1.6 of version 1 (§8). `wireVersion` stays `1`, every
+existing vector keeps its exact bytes and digest (including `definition/metric-revenue` at
+`sha256:be7f91ca43cf72d7a5a4f18c1a2083d207ea7489f75f0044aefc52c89d795ed7`, paired with
+`definition/metric-revenue-temporal-additive` to show the digest stays unchanged when omitted and moves
+when declared), and the corpus adds 13 vectors (5 `hash`, 1 `accept` and 6 `reject` in `definition`, plus
+1 `hash` in `registry`), moving from 204 to 217 vectors with 23 relations.

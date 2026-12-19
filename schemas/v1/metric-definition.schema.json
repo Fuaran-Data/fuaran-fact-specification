@@ -41,6 +41,13 @@
         { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "nonAdditive" } } }
       ]
     },
-    "context": { "$ref": "common.schema.json#/$defs/optionalNonEmptyString" }
+    "context": { "$ref": "common.schema.json#/$defs/optionalNonEmptyString" },
+    "temporalRollUp": {
+      "description": "Aggregation over time (§7.1): omitted when undeclared (never null); independent of subject rollUp.",
+      "oneOf": [
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "additive" } } },
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "nonAdditive" } } }
+      ]
+    }
   }
 }

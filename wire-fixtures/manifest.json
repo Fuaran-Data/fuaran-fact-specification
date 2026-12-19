@@ -1081,6 +1081,103 @@
       "rejectClass": "shape-invalid"
     },
     {
+      "id": "definition/metric-temporal-additive",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-temporal-additive.json",
+      "sha256": "3fa931c51d7f2e3c72d7e10ab4c1cf139e1fa983d998a74103c50033d635c647",
+      "digest": "sha256:3fa931c51d7f2e3c72d7e10ab4c1cf139e1fa983d998a74103c50033d635c647"
+    },
+    {
+      "id": "definition/metric-temporal-stock",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-temporal-stock.json",
+      "sha256": "f325773e28bb89a3374a1e9d362c56a8b4281588b6f16fd9274f7cb273141c5e",
+      "digest": "sha256:f325773e28bb89a3374a1e9d362c56a8b4281588b6f16fd9274f7cb273141c5e"
+    },
+    {
+      "id": "definition/metric-temporal-non-additive-subject-flow",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-temporal-non-additive-subject-flow.json",
+      "sha256": "ab714d49b2a587e1b7ab8bcfc1095d39355f86b1b3911e5aa0c216e5aa4da5b2",
+      "digest": "sha256:ab714d49b2a587e1b7ab8bcfc1095d39355f86b1b3911e5aa0c216e5aa4da5b2"
+    },
+    {
+      "id": "definition/metric-temporal-undeclared",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-temporal-undeclared.json",
+      "sha256": "50e09e652127e0f6ac891b834e1bfd2011ddd6f94f244d3bda13cba40040e8fe",
+      "digest": "sha256:50e09e652127e0f6ac891b834e1bfd2011ddd6f94f244d3bda13cba40040e8fe"
+    },
+    {
+      "id": "definition/metric-revenue-temporal-additive",
+      "family": "definition",
+      "kind": "hash",
+      "file": "definition/metric-revenue-temporal-additive.json",
+      "sha256": "50ba30c89fb5d73b251c24416646605d6b6729dfc6a8e17f63cb2ab3ba0e2b6a",
+      "digest": "sha256:50ba30c89fb5d73b251c24416646605d6b6729dfc6a8e17f63cb2ab3ba0e2b6a"
+    },
+    {
+      "id": "definition/accept-unknown-member",
+      "family": "definition",
+      "kind": "accept",
+      "file": "definition/accept-unknown-member.json",
+      "sha256": "02ee278ddafe46cab699c7443b8270ced9fbce01e64027c97d23e7eee3ada55f",
+      "interpretation": "reads as definition/metric-revenue: the unknown member is ignored",
+      "sameAs": "definition/metric-revenue"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-unknown-kind",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-unknown-kind.json",
+      "sha256": "f6f168a351dfde1940e4f224e996580cedf255a8e20e24aee8b2054a46e2aec1",
+      "rejectClass": "kind-unknown"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-null",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-null.json",
+      "sha256": "bed35b269491fe0a91d3aa360b4181efc7da16e060692e4de6398fe5a7ff85a2",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-string",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-string.json",
+      "sha256": "01264e33f2778c385ec93ec25b6e95153834b29ad6559b2b163c121808cf9ea5",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-missing-kind",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-missing-kind.json",
+      "sha256": "397385448abaaf5a75544b13133cf1ad87c3cc88ec31f0063162a9e83f5935b9",
+      "rejectClass": "shape-invalid"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-member-order",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-member-order.json",
+      "sha256": "4639c1aaa16369e4c053602fa233b34293eaa75aca2f1903291e6fa503db0018",
+      "rejectClass": "not-canonical"
+    },
+    {
+      "id": "definition/reject-temporal-rollup-order-with-unknown-member",
+      "family": "definition",
+      "kind": "reject",
+      "file": "definition/reject-temporal-rollup-order-with-unknown-member.json",
+      "sha256": "22cba25794fe0ad2fa3f82e830f7f93ffd79c5486b07549f9aaf7634e46facf6",
+      "rejectClass": "not-canonical"
+    },
+    {
       "id": "registry/metrics",
       "family": "registry",
       "kind": "hash",
@@ -1135,6 +1232,14 @@
       "file": "registry/reject-case-collated.json",
       "sha256": "af1641fa13b25f1968c214fa7ecec7c162344fcd7f964e66d5e8785e599b2bb4",
       "rejectClass": "registry-unordered"
+    },
+    {
+      "id": "registry/metrics-temporal",
+      "family": "registry",
+      "kind": "hash",
+      "file": "registry/metrics-temporal.json",
+      "sha256": "732e95a33bb1521cb5bc21d6d74554fd30dd8ddb53c5d41409c23a380dabac26",
+      "digest": "sha256:732e95a33bb1521cb5bc21d6d74554fd30dd8ddb53c5d41409c23a380dabac26"
     },
     {
       "id": "rendering/currency-grouped",

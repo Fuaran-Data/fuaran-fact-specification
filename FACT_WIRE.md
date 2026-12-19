@@ -69,8 +69,10 @@ bytes. The rules are stated in full rather than delegated to a library.
    unit, compared one unit at a time, a shorter string first where one is a prefix of the other. A map
    is an object whose keys are data (a distribution's buckets, §5.3, and a modelled fact's uncertainty
    distribution summary, §11.4).
-5. **Every declared member is present.** An absent optional value is `null`. A list with no items is
-   `[]`.
+5. **Every declared member is present, unless its table in §5–§7 or §11 marks it omitted when
+   undeclared.** Every other absent optional value is `null`; a member marked omitted when undeclared is
+   absent from the JSON object and MUST NOT be written as `null` (`shape-invalid`). A list with no items
+   is `[]`.
 6. **Strings** escape `"` as `\"`, `\` as `\\`, U+0008 `\b`, U+0009 `\t`, U+000A `\n`, U+000C `\f`,
    U+000D `\r`, and every other character below U+0020 as `\u00` and two **lower-case** hex digits.
    Every other character, all of non-ASCII included, is written literally.
@@ -89,9 +91,9 @@ bytes. The rules are stated in full rather than delegated to a library.
 
 ### 3.2 Records, tagged shapes and unknown members
 
-A **tagged shape** — a fact value, a method, a disclosure label, a staleness policy, a roll-up — is a
-record whose first member is `kind`, a string naming the case, followed by that case's members in
-declaration order. A reader that meets a `kind` it does not know refuses the document
+A **tagged shape** — a fact value, a method, a disclosure label, a staleness policy, a roll-up or
+temporal roll-up — is a record whose first member is `kind`, a string naming the case, followed by that
+case's members in declaration order. A reader that meets a `kind` it does not know refuses the document
 (`kind-unknown`): every case is in identity or a law, so a guess would be wrong.
 
 Every top-level document is a record whose first two members are `kind` (§9.6's document kinds) and
@@ -610,8 +612,9 @@ unit, currency and format.
 | 9 | `staleness` | tagged | `freshFor` (`windowSeconds`, an integer 1–2147483647) \| `untilSuperseded` \| `untilUpstreamChange`; §6.6 |
 | 10 | `producingOperation` | string or `null` | the operation that produces the metric |
 | 11 | `canonicalMethod` | string or `null` | a method-identity selector (§4.3) naming which lineage a method-less read prefers: a full identity, or a prefix of one ending at a `:` boundary (`computed:rollup` selects every version of `rollup`) |
-| 12 | `rollUp` | tagged or `null` | `additive` (`tolerance`, decimal, not negative): a parent's value is the sum of its children's within the tolerance, in the metric's unit; \| `nonAdditive`; `null` is undeclared |
+| 12 | `rollUp` | tagged or `null` | across subjects — `additive` (`tolerance`, decimal, not negative): a parent subject's value is the sum of its children's within the tolerance, in the metric's unit; \| `nonAdditive`; `null` is undeclared |
 | 13 | `context` | string or `null` | prose about what the metric means; never a figure |
+| 14 | `temporalRollUp` | tagged (omitted when undeclared) | over time — `additive`: a coarser period's value is the sum of the disjoint finer periods that partition it, in the metric's unit; \| `nonAdditive`; omitted when undeclared (never `null`, below) |
 
 **A definition id** is one ASCII letter or digit, then any number of ASCII letters, digits, `.`, `_` and
 `-`. Letters of either case are admitted, so the ids a host declared before this grammar existed
@@ -639,6 +642,40 @@ shown, independent of any host's formatting library:
 that is not one currency (§7.2) is refused (`display-format-invalid`). The text a format renders a value
 as — its rounding, its digits, its glyphs, its sign and its currency prefix — is §10's rendering
 standard, and is the same on every host.
+
+**Aggregation across subjects (`rollUp`) and over time (`temporalRollUp`).** `rollUp` (member 12) states
+how a parent **subject's** value relates to its children's over the same period. `temporalRollUp` (member
+14) states whether a metric's values over finer **periods** may be summed into a coarser period for the
+same subject. The two declarations are independent, and neither is evidence for the other:
+
+| `temporalRollUp` on the wire | Meaning |
+|---|---|
+| `{"kind":"additive"}` | **Sums over time (a flow)** — for example, revenue or a count of completed orders. When disjoint finer periods partition a coarser period, the coarser period's value is the sum of the finer periods' values, in the metric's unit. |
+| `{"kind":"nonAdditive"}` | **Does not sum over time** — a stock or balance (for example, an inventory level or a headcount), a rate (`kg/h`), a ratio or share, a quantile, or a period average. Values at finer periods MUST NOT be summed into a coarser period. |
+| *(member omitted)* | **Undeclared.** The definition makes no statement about aggregation over time. |
+
+**Undeclared is not leave to sum.** Just as `rollUp: null` is undeclared across subjects rather than
+permission to sum children into a parent, an omitted `temporalRollUp` is undeclared over time and is
+**never** permission to sum finer periods into a coarser period. A reader or host that derives a coarser
+period by summing finer periods MUST do so only when `temporalRollUp` is `{"kind":"additive"}`, and MUST
+NOT consult `rollUp` to answer whether a metric sums over time.
+
+**Wire encoding and refusals.** When undeclared, `temporalRollUp` is omitted from the `metricDefinition`
+object so that every definition without it encodes and hashes (§7.5) byte for byte as before revision 1.6.
+When present, `temporalRollUp` MUST appear in declaration order as member 14 (immediately after `context`;
+any earlier position is refused `not-canonical`) and MUST be a tagged record whose `kind` is `"additive"`
+or `"nonAdditive"`. Writing `"temporalRollUp":null`, a bare string, or an object without a string `kind`
+is refused (`shape-invalid`); any other `kind` string is refused (`kind-unknown`).
+
+**All combinations with `rollUp` are valid.** No combination of `rollUp` and `temporalRollUp` is refused:
+a flow across partitioning subjects declares `additive` on both; a stock such as inventory or headcount
+declares `rollUp` `additive` across subjects and `temporalRollUp` `nonAdditive` over time; a flow across
+overlapping or non-partitioning subjects (for example, outage duration across overlapping service tiers)
+legitimately declares `rollUp` `nonAdditive` across subjects and `temporalRollUp` `additive` over time; a
+ratio, rate or quantile declares `nonAdditive` on both; and either axis may be declared while the other
+remains undeclared. How a `nonAdditive` metric is evaluated at a coarser period (for example, taking a
+closing balance, a time-weighted mean, or recomputing a ratio from its components) is not stated by
+`temporalRollUp` in version 1, revision 1.6 (`DECISIONS.md` D7).
 
 ### 7.2 Units come from Core
 
@@ -755,6 +792,20 @@ and `modelled-fact.schema.json` add `additionalProperties` decimal validation fo
 at 22 codes, and every document valid under revision 1.4 remains valid and reads and hashes identically;
 the tightening only refuses malformed inputs previously accepted by mistake when an unknown member was
 present.
+
+**What revision 1.6 changed, inside version 1** (`DECISIONS.md` D7). §7.1 adds optional member 14,
+`temporalRollUp` (`{"kind":"additive"}` | `{"kind":"nonAdditive"}`, omitted when undeclared and never
+`null`), stating independently of subject `rollUp` whether a metric's values over finer periods may be
+summed into a coarser period, and §3.1 rule 5 records omitted-when-undeclared members explicitly. An
+omitted `temporalRollUp` is undeclared — never leave to sum — and no combination of `rollUp` and
+`temporalRollUp` is refused. This is additive under §8: `wireVersion` stays `1`, `RefusalClass` stays
+closed at 22 codes, and every document valid under revision 1.5 remains valid and encodes and hashes
+(§7.5) byte for byte identically because undeclared `temporalRollUp` is omitted. **An older reader**
+(revision 1.5 or earlier) reads a `metricDefinition` (or `metricRegistry` or `renderedValue`) carrying
+`temporalRollUp` without refusal by ignoring `temporalRollUp` as an unknown record member (§3.2), and
+re-encodes it as the 13-member definition without the declaration; such a reader does not see the
+temporal declaration, so any host that sums finer periods into a coarser period MUST read revision 1.6
+and check `temporalRollUp` rather than `rollUp`.
 
 **The temporal extent moves down to Core.** Core has no period type today, so §5.4 and §3.4 specify
 one here. The first time a Compute phase needs a period (forecasting, sequences), the type moves to
@@ -1083,7 +1134,8 @@ Ordered by how often each is the thing that is wrong.
 4. Decimal text is the value: **never normalise it**, and hash it as carried (§3.3, §4.4).
 5. The identity rendering of an instant has **seven** fractional digits; the wire text has none when
    whole and no trailing zero otherwise (§3.4, §4.3).
-6. Record members in **declaration order**; map keys sorted; optionals present as `null`; no duplicate
+6. Record members in **declaration order**; map keys sorted; optionals present as `null` unless §5–§7 or
+   §11 marks them omitted when undeclared (never `null` when omitted-when-undeclared); no duplicate
    object keys; container nesting depth at most 64 — all enforced even when an unknown extension member
    is present (§3.1, §3.2).
 7. `supersedes` is the lineage head **at acceptance**, derived by the accepting host (§5.9, §6.3).
@@ -1097,6 +1149,8 @@ Ordered by how often each is the thing that is wrong.
 13. A `ModelledFact` frames with the literal `modelled-fact`, puts each of the six `ModelProvenance`
     members in its own frame field, always includes `valueHash`, leaves `uncertainty` outside identity,
     and is refused (`kind-unknown`) wherever an observed `Fact` is expected (§11).
+14. `temporalRollUp` is **omitted when undeclared** (never `null`), is independent of subject `rollUp`,
+    and its absence is **not** permission to sum over time (§7.1).
 
 ## Appendix B — non-normative: the resident emitter
 

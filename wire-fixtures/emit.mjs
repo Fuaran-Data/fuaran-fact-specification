@@ -235,6 +235,7 @@ function metricDef(m) {
     canonicalMethod: m.canonicalMethod ?? null,
     rollUp: m.rollUp ?? null,
     context: m.context ?? null,
+    temporalRollUp: m.temporalRollUp ?? null,
   };
 }
 const revenueDef = metricDef({
@@ -280,6 +281,77 @@ reject("definition", "reject-verbatim-with-digits", F.encode(F.metricDefinitionT
 reject("definition", "reject-window-zero", F.encode(F.metricDefinitionTree(latencyDef)), (t) => t.replace('"windowSeconds":86400', '"windowSeconds":0'), "shape-invalid");
 reject("definition", "reject-negative-tolerance", revenueText, (t) => t.replace('"tolerance":"0.50"', '"tolerance":"-0.50"'), "decimal-invalid");
 reject("definition", "reject-subject-no-levels", F.encode(F.subjectDefinitionTree(customerDef)), (t) => t.replace('"levels":["account"]', '"levels":[]'), "shape-invalid");
+// temporalRollUp (§7.1, revision 1.6): omitted when undeclared, independent of subject rollUp.
+const ordersDef = metricDef({
+  id: "orders",
+  name: "Orders",
+  unit: "1",
+  dimensionality: "count",
+  rollUp: { kind: "additive", tolerance: "0" },
+  context: "Completed orders placed in the period.",
+  temporalRollUp: { kind: "additive" },
+});
+const inventoryDef = metricDef({
+  id: "inventory_level",
+  name: "Inventory level",
+  unit: "1",
+  dimensionality: "count",
+  direction: "neutral",
+  rollUp: { kind: "additive", tolerance: "0" },
+  context: "Units on hand at the close of the period; adds across sites, does not add across periods.",
+  temporalRollUp: { kind: "nonAdditive" },
+});
+const outageDef = metricDef({
+  id: "outage_seconds",
+  name: "Outage duration",
+  unit: "s",
+  dimensionality: "duration",
+  direction: "lowerIsBetter",
+  rollUp: { kind: "nonAdditive" },
+  context: "Seconds of service outage in the period; service tiers overlap so subjects do not sum, while disjoint periods sum.",
+  temporalRollUp: { kind: "additive" },
+});
+const headcountDef = metricDef({
+  id: "headcount",
+  name: "Headcount",
+  unit: "1",
+  dimensionality: "count",
+  direction: "neutral",
+  rollUp: { kind: "additive", tolerance: "0" },
+  context: "Active headcount; temporal aggregation is undeclared and must not be inferred from subject rollUp.",
+});
+const revenueTemporalDef = metricDef({ ...revenueDef, temporalRollUp: { kind: "additive" } });
+for (const [name, d] of [
+  ["metric-temporal-additive", ordersDef],
+  ["metric-temporal-stock", inventoryDef],
+  ["metric-temporal-non-additive-subject-flow", outageDef],
+  ["metric-temporal-undeclared", headcountDef],
+  ["metric-revenue-temporal-additive", revenueTemporalDef],
+])
+  add("definition", name, "hash", enc(F.metricDefinitionTree(d)));
+add("definition", "accept-unknown-member", "accept", Buffer.from(revenueText.slice(0, -1) + ',"annotation":{"note":"added by a later version"}}', "utf8"), {
+  interpretation: "reads as definition/metric-revenue: the unknown member is ignored",
+  sameAs: "definition/metric-revenue",
+});
+const ordersText = F.encode(F.metricDefinitionTree(ordersDef));
+reject("definition", "reject-temporal-rollup-unknown-kind", ordersText, (t) => t.replace('"temporalRollUp":{"kind":"additive"}', '"temporalRollUp":{"kind":"last"}'), "kind-unknown");
+reject("definition", "reject-temporal-rollup-null", ordersText, (t) => t.replace('"temporalRollUp":{"kind":"additive"}', '"temporalRollUp":null'), "shape-invalid");
+reject("definition", "reject-temporal-rollup-string", ordersText, (t) => t.replace('"temporalRollUp":{"kind":"additive"}', '"temporalRollUp":"additive"'), "shape-invalid");
+reject("definition", "reject-temporal-rollup-missing-kind", ordersText, (t) => t.replace('"temporalRollUp":{"kind":"additive"}', '"temporalRollUp":{}'), "shape-invalid");
+reject(
+  "definition",
+  "reject-temporal-rollup-member-order",
+  ordersText,
+  (t) => t.replace('"context":"Completed orders placed in the period.","temporalRollUp":{"kind":"additive"}', '"temporalRollUp":{"kind":"additive"},"context":"Completed orders placed in the period."'),
+  "not-canonical",
+);
+reject(
+  "definition",
+  "reject-temporal-rollup-order-with-unknown-member",
+  ordersText,
+  (t) => t.replace('"context":"Completed orders placed in the period.","temporalRollUp":{"kind":"additive"}', '"temporalRollUp":{"kind":"additive"},"context":"Completed orders placed in the period."').slice(0, -1) + ',"_ext":1}',
+  "not-canonical",
+);
 
 // registry — the documents two deployments compare before exchanging facts (§7.4).
 const metricRegistry = [revenueDef, latencyDef, shareDef, speedDef, visitsDef].sort((a, b) => F.ordinal(a.id, b.id));
@@ -296,6 +368,8 @@ add("registry", "metrics-case-ordinal", "hash", enc(metricRegistryTree(caseRegis
 // A case-blind order (lower-cased first, lower case before upper on a tie), as a culture's collation gives it.
 const collated = [...caseRegistry].sort((a, b) => F.ordinal(a.id.toLowerCase(), b.id.toLowerCase()) || F.ordinal(b.id, a.id));
 reject("registry", "reject-case-collated", F.encode(metricRegistryTree(caseRegistry)), () => F.encode(metricRegistryTree(collated)), "registry-unordered");
+const temporalRegistry = [headcountDef, inventoryDef, ordersDef, outageDef].sort((a, b) => F.ordinal(a.id, b.id));
+add("registry", "metrics-temporal", "hash", enc(metricRegistryTree(temporalRegistry)));
 
 // rendering — §10, the rendering standard, rule 1: a value shown as its metric declares.
 const fmt = (style, fractionDigits, grouping) => ({ style, fractionDigits, grouping });

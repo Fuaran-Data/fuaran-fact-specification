@@ -353,14 +353,16 @@ function obj(v, at) {
   if (v === null || typeof v !== "object" || Array.isArray(v)) refuse("shape-invalid", `${at}: expected an object`);
   return v;
 }
-/** Take the declared members of a record, noting any member it does not declare. */
-function members(ctx, v, at, names) {
+/** Take the declared members of a record (with any omitted-when-undeclared tail members), noting any member it does not declare. */
+function members(ctx, v, at, names, optional = []) {
   obj(v, at);
+  const declared = optional.length === 0 ? names : [...names, ...optional];
   const docKeys = ctx.keysOf(v);
-  for (const k of docKeys) if (!names.includes(k)) ctx.unknown.push(`${at}.${k}`);
+  for (const k of docKeys) if (!declared.includes(k)) ctx.unknown.push(`${at}.${k}`);
   for (const n of names) if (!Object.hasOwn(v, n)) refuse("shape-invalid", `${at}: member '${n}' is missing`);
-  const knownInDoc = docKeys.filter((k) => names.includes(k));
-  if (knownInDoc.length !== names.length || knownInDoc.some((k, i) => k !== names[i]))
+  const expectedInOrder = declared.filter((k) => Object.hasOwn(v, k));
+  const knownInDoc = docKeys.filter((k) => declared.includes(k));
+  if (knownInDoc.length !== expectedInOrder.length || knownInDoc.some((k, i) => k !== expectedInOrder[i]))
     ctx.noteNonCanonical(`${at}: declared members are not in declaration order`);
   return v;
 }
@@ -841,7 +843,13 @@ function readDefinitionId(v, at) {
 function readMetricDefinition(ctx, v, at) {
   obj(v, at);
   head(ctx, v, at, "metricDefinition");
-  members(ctx, v, at, ["kind", "wireVersion", "id", "name", "unit", "dimensionality", "direction", "displayFormat", "staleness", "producingOperation", "canonicalMethod", "rollUp", "context"]);
+  members(
+    ctx,
+    v,
+    at,
+    ["kind", "wireVersion", "id", "name", "unit", "dimensionality", "direction", "displayFormat", "staleness", "producingOperation", "canonicalMethod", "rollUp", "context"],
+    ["temporalRollUp"],
+  );
   const def = {
     id: readDefinitionId(v.id, `${at}.id`),
     name: str(v.name, `${at}.name`, { nonEmpty: true }),
@@ -891,6 +899,13 @@ function readMetricDefinition(ctx, v, at) {
       def.rollUp = { kind: rk };
     }
   }
+  // temporalRollUp (omitted when undeclared; never null)
+  if (!Object.hasOwn(v, "temporalRollUp")) def.temporalRollUp = null;
+  else {
+    const tk = kindOf(v.temporalRollUp, `${at}.temporalRollUp`, ["additive", "nonAdditive"]);
+    members(ctx, v.temporalRollUp, `${at}.temporalRollUp`, ["kind"]);
+    def.temporalRollUp = { kind: tk };
+  }
   return def;
 }
 
@@ -899,7 +914,7 @@ export function metricDefinitionTree(d) {
   const staleness = st.kind === "freshFor" ? new Rec([["kind", "freshFor"], ["windowSeconds", st.windowSeconds]]) : new Rec([["kind", st.kind]]);
   const rollUp =
     d.rollUp === null ? null : d.rollUp.kind === "additive" ? new Rec([["kind", "additive"], ["tolerance", d.rollUp.tolerance]]) : new Rec([["kind", "nonAdditive"]]);
-  return new Rec([
+  const pairs = [
     ["kind", "metricDefinition"],
     ["wireVersion", WIRE_VERSION],
     ["id", d.id],
@@ -913,7 +928,10 @@ export function metricDefinitionTree(d) {
     ["canonicalMethod", d.canonicalMethod],
     ["rollUp", rollUp],
     ["context", d.context],
-  ]);
+  ];
+  if (d.temporalRollUp !== null && d.temporalRollUp !== undefined)
+    pairs.push(["temporalRollUp", new Rec([["kind", d.temporalRollUp.kind]])]);
+  return new Rec(pairs);
 }
 
 function readSubjectDefinition(ctx, v, at) {

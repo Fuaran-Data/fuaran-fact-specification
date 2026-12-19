@@ -313,8 +313,11 @@ function selfTest() {
   const factSchema = schemas.load(factSchemaFile);
   const mfSchemaFile = join(HERE, "..", "schemas", "v1", "modelled-fact.schema.json");
   const mfSchema = schemas.load(mfSchemaFile);
+  const metricSchemaFile = join(HERE, "..", "schemas", "v1", "metric-definition.schema.json");
+  const metricSchema = schemas.load(metricSchemaFile);
   const distDoc = JSON.parse(readFileSync(join(HERE, "identity", "asserted-distribution.json"), "utf8"));
   const mfDistDoc = JSON.parse(readFileSync(join(HERE, "modelled-fact", "refit-preview-distribution.json"), "utf8"));
+  const metricDoc = JSON.parse(readFileSync(join(HERE, "definition", "metric-revenue.json"), "utf8"));
   const schemaNegatives = [
     ["fact-value buckets number value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = 371000; return schemas.validate(d, factSchema, factSchemaFile); }],
     ["fact-value buckets object value", () => { const d = structuredClone(distDoc); d.value.buckets.p10 = { raw: "371000" }; return schemas.validate(d, factSchema, factSchemaFile); }],
@@ -322,10 +325,22 @@ function selfTest() {
     ["modelled-fact distributionSummary number value", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = 364000; return schemas.validate(d, mfSchema, mfSchemaFile); }],
     ["modelled-fact distributionSummary object value", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = { raw: "364000" }; return schemas.validate(d, mfSchema, mfSchemaFile); }],
     ["modelled-fact distributionSummary non-decimal string", () => { const d = structuredClone(mfDistDoc); d.uncertainty.distributionSummary.p05 = "not-a-decimal"; return schemas.validate(d, mfSchema, mfSchemaFile); }],
+    ["metric-definition temporalRollUp null", () => { const d = structuredClone(metricDoc); d.temporalRollUp = null; return schemas.validate(d, metricSchema, metricSchemaFile); }],
+    ["metric-definition temporalRollUp bare string", () => { const d = structuredClone(metricDoc); d.temporalRollUp = "additive"; return schemas.validate(d, metricSchema, metricSchemaFile); }],
+    ["metric-definition temporalRollUp missing kind", () => { const d = structuredClone(metricDoc); d.temporalRollUp = {}; return schemas.validate(d, metricSchema, metricSchemaFile); }],
+    ["metric-definition temporalRollUp unknown kind", () => { const d = structuredClone(metricDoc); d.temporalRollUp = { kind: "last" }; return schemas.validate(d, metricSchema, metricSchemaFile); }],
   ];
   for (const [what, run] of schemaNegatives) {
     if (run().length === 0) throw new Error(`self-test: schema admitted ${what}`);
   }
+  // Confirm definitions without temporalRollUp keep their founding pre-1.6 digest byte for byte.
+  const committedManifest = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
+  const revBase = committedManifest.vectors.find((v) => v.id === "definition/metric-revenue");
+  const revTemporal = committedManifest.vectors.find((v) => v.id === "definition/metric-revenue-temporal-additive");
+  if (!revBase || revBase.digest !== "sha256:be7f91ca43cf72d7a5a4f18c1a2083d207ea7489f75f0044aefc52c89d795ed7")
+    throw new Error(`self-test: definition/metric-revenue digest moved (${revBase?.digest})`);
+  if (!revTemporal || revTemporal.digest === revBase.digest)
+    throw new Error("self-test: definition/metric-revenue-temporal-additive must digest differently from definition/metric-revenue");
   // Confirm prototype-chain names are not treated as own properties by validate or fact.mjs.
   const protoCheck = schemas.validate({}, { type: "object", required: ["toString", "constructor"] }, factSchemaFile);
   if (protoCheck.length !== 2) throw new Error(`self-test: required check saw prototype properties (${protoCheck.length})`);
